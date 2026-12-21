@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=8";
-import { sound } from "./audio.js?v=8";
+import { COIN_LEVELS } from "./levels.js?v=9";
+import { sound } from "./audio.js?v=9";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -419,20 +419,21 @@ class CoinPusher3D {
       addStaticBox(0.1, 0.2, 0.32, sx, slotTop.y, slotTop.z, neonA, null);
     });
 
-    // 4. Perfectly symmetrical staggered Brass Plinko Pegs (exact pitch = 1.05 -> clear gap 0.91 vs coin 0.70!)
-    const pitch = 1.05;
+    // 4. Perfectly symmetrical staggered Brass Plinko Pegs:
+    // Every pin-to-pin gap (0.96) AND outermost pin-to-wall gap (>= 0.88) is STRICTLY wider than coin diameter (0.70)!
+    const pitch = 1.10;
+    const row3 = [-pitch, 0, pitch];
     const row4 = [-1.5 * pitch, -0.5 * pitch, 0.5 * pitch, 1.5 * pitch];
-    const row5 = [-2 * pitch, -1 * pitch, 0, 1 * pitch, 2 * pitch];
     const pinRows = cfg.structure === "dense_plinko"
       ? [
           { s: 2.35, xs: row4 },
-          { s: 1.70, xs: row5 },
+          { s: 1.70, xs: row3 },
           { s: 1.05, xs: row4 },
-          { s: 0.45, xs: row5 }
+          { s: 0.45, xs: row3 }
         ]
       : [
           { s: 2.20, xs: row4 },
-          { s: 1.40, xs: row5 },
+          { s: 1.40, xs: row3 },
           { s: 0.60, xs: row4 }
         ];
 
@@ -441,9 +442,10 @@ class CoinPusher3D {
     const pinShape = new CANNON.Cylinder(0.07, 0.07, pinLen, 10);
     const pinQuat = new CANNON.Quaternion();
     pinQuat.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
+    const maxPinX = W / 2 - (COIN_RADIUS * 2 + 0.22); // Guarantees >= 0.92 clearance to side walls!
     for (const row of pinRows) {
       for (const px of row.xs) {
-        if (Math.abs(px) > W / 2 - 0.35) continue;
+        if (Math.abs(px) > maxPinX) continue;
         const pt = rampPoint(px, row.s, CHUTE_GAP * 0.5);
         const pm = new THREE.Mesh(pinGeo, brassMat);
         pm.position.set(pt.x, pt.y, pt.z);
