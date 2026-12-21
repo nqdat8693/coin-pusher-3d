@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=31";
-import { sound } from "./audio.js?v=31";
+import { COIN_LEVELS } from "./levels.js?v=32";
+import { sound } from "./audio.js?v=32";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -216,6 +216,7 @@ class CoinPusher3D {
     this._clearGroup(this.dynamicGroup);
     this.coins = [];
     this.targets = [];
+    this.megaTowers = [];
 
     this._buildCabinetAndPhysics(cfg);
 
@@ -229,16 +230,25 @@ class CoinPusher3D {
       dropCooldown: 0
     };
 
-    // Populate lush multi-layer coin bed!
+    // Populate lush multi-layer coin bed! (Skip footprints of Mega Coin Towers so towers stand flush on the steel deck!)
     const cols = Math.floor((this.deckW - 0.8) / 0.78);
+    const megaDefs = cfg.megaTowers || [];
     for (let layer = 0; layer < cfg.coinLayers; layer++) {
       const rows = layer === 0 ? 4 : 3;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const x = -((cols - 1) * 0.78) / 2 + c * 0.78 + (r % 2 ? 0.14 : -0.1) + (Math.random() - 0.5) * 0.08;
           const z = -0.35 + r * 0.74 + (layer * 0.12) + (Math.random() - 0.5) * 0.06;
-          // Skip coins directly inside center pillar / bumper obstacles
+          // Skip coins directly inside center pillar / bumper obstacles / mega tower base
           if (this._isBlockedObstacle(x, z, cfg.structure)) continue;
+          let inMegaBase = false;
+          for (const mt of megaDefs) {
+            if (Math.hypot(x - mt.x, z - mt.z) < (mt.ringR || 0.72) + COIN_RADIUS + 0.14) {
+              inMegaBase = true;
+              break;
+            }
+          }
+          if (inMegaBase) continue;
           this._spawnCoin(x, 0.06 + layer * 0.11, z, false);
         }
       }
@@ -252,6 +262,11 @@ class CoinPusher3D {
         const z = -1.55 + r * 0.76;
         this._spawnCoin(x, 0.63, z, false);
       }
+    }
+
+    // Build MASSIVE INTERLOCKING MEGA COIN TOWERS (390-coin skyscraper ring style!)
+    for (const mtDef of megaDefs) {
+      this._spawnMegaTower(mtDef);
     }
 
     // Build TALL WOBBLY COIN TOWERS (Angry Birds Coin Pusher style!)
@@ -569,6 +584,179 @@ class CoinPusher3D {
     return coin;
   }
 
+  _spawnMegaTower(mtDef) {
+    const layers = mtDef.layers || 20;
+    const ringR = mtDef.ringR || 0.72;
+    const mt = {
+      x: mtDef.x,
+      z: mtDef.z,
+      ringR,
+      layers,
+      leanX: 0,
+      leanZ: 0,
+      vLeanX: 0,
+      vLeanZ: 0,
+      collapsed: false,
+      releaseLayer: layers - 1,
+      coins: []
+    };
+    for (let layer = 0; layer < layers; layer++) {
+      const isGoldBand = (layer === layers - 1) || (layer % 5 === 4);
+      const offsetAngle = (layer % 2) * (Math.PI / 6);
+      const ly = COIN_HEIGHT * 0.5 + layer * COIN_HEIGHT;
+      for (let k = 0; k < 6; k++) {
+        const ang = offsetAngle + (k / 6) * Math.PI * 2;
+        const lx = Math.cos(ang) * ringR;
+        const lz = Math.sin(ang) * ringR;
+        const coinMass = isGoldBand ? 6.0 : 3.2;
+        const body = new CANNON.Body({
+          type: CANNON.Body.KINEMATIC,
+          mass: 0,
+          material: this.matCoin,
+          linearDamping: 0.12,
+          angularDamping: isGoldBand ? 0.85 : 0.72,
+          sleepSpeedLimit: 0.24,
+          sleepTimeLimit: 0.32
+        });
+        body.collisionResponse = false; // Handled cleanly as a cohesive sliding/leaning cylinder until fracture!
+        body.addShape(this._coinShape);
+        body.position.set(mt.x + lx, ly, mt.z + lz);
+        body.quaternion.setFromEuler(0, ang, 0);
+        this.world.addBody(body);
+
+        const mesh = new THREE.Mesh(this.coinGeo, isGoldBand ? this.goldCoinMats : this.silverCoinMats);
+        mesh.position.copy(body.position);
+        mesh.quaternion.copy(body.quaternion);
+        this.dynamicGroup.add(mesh);
+
+        const coin = {
+          body,
+          mesh,
+          inChute: false,
+          isGold: isGoldBand,
+          coinMass,
+          megaTower: mt,
+          mtLayer: layer,
+          mtLx: lx,
+          mtLz: lz,
+          mtLy: ly,
+          mtAng: ang
+        };
+        mt.coins.push(coin);
+        this.coins.push(coin);
+      }
+    }
+    this.megaTowers.push(mt);
+  }
+
+  _updateMegaTowers(dt, deckCoins) {
+    if (!this.megaTowers || this.megaTowers.length === 0) return;
+    for (const mt of this.megaTowers) {
+      if (!mt.collapsed) {
+        const outerR = mt.ringR + COIN_RADIUS;
+        const hitR = outerR + COIN_RADIUS + 0.01;
+        let pushX = 0, pushZ = 0;
+
+        // Surrounding lower-deck coins ramming into the Mega Tower base slide & tilt the whole skyscraper!
+        for (const c of deckCoins) {
+          const p = c.body.position;
+          if (p.y > 0.45 || p.y < -0.05) continue;
+          const dx = mt.x - p.x;
+          const dz = mt.z - p.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.001 && d < hitR) {
+            const ov = hitR - d;
+            const nx = dx / d;
+            const nz = dz / d;
+            // Push coin slightly back while transferring momentum into the heavy Mega Tower base
+            p.x -= nx * ov * 0.72;
+            p.z -= nz * ov * 0.72;
+            pushX += nx * ov;
+            pushZ += nz * ov;
+          }
+        }
+
+        // Slide tower forward/sideways & accumulate wobble lean
+        mt.x += pushX * 0.34;
+        mt.z += pushZ * 0.34;
+        const maxMtX = this.deckW / 2 - outerR - 0.04;
+        if (mt.x < -maxMtX) mt.x = -maxMtX;
+        if (mt.x > maxMtX) mt.x = maxMtX;
+
+        // Base shove + front-lip overhang torque
+        mt.vLeanX += pushX * 2.1;
+        mt.vLeanZ += pushZ * 2.1;
+        const overhang = (mt.z + outerR) - (DECK_FRONT_Z - 0.12);
+        if (overhang > 0) {
+          mt.vLeanZ += (1.8 + overhang * 9.0) * dt;
+        }
+
+        // Restoring spring for small nudges; runaway gravity lean past ~5.5 deg
+        const leanMag = Math.hypot(mt.leanX, mt.leanZ);
+        if (leanMag < 0.095) {
+          mt.vLeanX -= mt.leanX * 4.2 * dt;
+          mt.vLeanZ -= mt.leanZ * 4.2 * dt;
+        } else {
+          mt.vLeanX += mt.leanX * 3.8 * dt;
+          mt.vLeanZ += mt.leanZ * 3.8 * dt;
+        }
+        const damp = Math.pow(0.88, dt * 60);
+        mt.vLeanX *= damp;
+        mt.vLeanZ *= damp;
+        mt.leanX += mt.vLeanX * dt;
+        mt.leanZ += mt.vLeanZ * dt;
+
+        const newLeanMag = Math.hypot(mt.leanX, mt.leanZ);
+        const cosLean = Math.cos(Math.min(0.45, newLeanMag));
+        const sinLX = Math.sin(mt.leanX);
+        const sinLZ = Math.sin(mt.leanZ);
+        for (const c of mt.coins) {
+          if (c.megaTower !== mt) continue;
+          const wx = mt.x + c.mtLx + sinLX * c.mtLy;
+          const wz = mt.z + c.mtLz + sinLZ * c.mtLy;
+          const wy = c.mtLy * cosLean;
+          c.body.position.set(wx, wy, wz);
+          c.body.quaternion.setFromEuler(mt.leanZ, c.mtAng, -mt.leanX);
+        }
+
+        // Collapse into an EPIC 120-coin avalanche once it leans past ~8.5 deg or overhangs the lip!
+        if (newLeanMag > 0.15 || (mt.z + outerR) > DECK_FRONT_Z + 0.12) {
+          mt.collapsed = true;
+          mt.releaseLayer = mt.layers - 1;
+          this._showToast("💥 THÁP XU KHỔNG LỒ ĐỔ SẬP!!");
+          sound.playPayout();
+        }
+      } else if (mt.releaseLayer >= 0) {
+        // Cascade top-to-bottom release (3 layers per frame -> smooth 60 FPS waterfall crash!)
+        const minRel = Math.max(0, mt.releaseLayer - 2);
+        const fallDirX = mt.leanX * 5.2;
+        const fallDirZ = Math.max(1.35, mt.leanZ * 6.5);
+        for (const c of mt.coins) {
+          if (c.megaTower !== mt) continue;
+          if (c.mtLayer >= minRel && c.mtLayer <= mt.releaseLayer) {
+            c.megaTower = null;
+            c.body.type = CANNON.Body.DYNAMIC;
+            c.body.mass = c.coinMass;
+            c.body.updateMassProperties();
+            c.body.collisionResponse = true;
+            c.body.wakeUp();
+            c.body.velocity.set(
+              fallDirX + (Math.random() - 0.5) * 1.4,
+              0.25 + Math.random() * 0.6,
+              fallDirZ + (Math.random() - 0.5) * 1.1
+            );
+            c.body.angularVelocity.set(
+              (Math.random() - 0.5) * 8,
+              (Math.random() - 0.5) * 5,
+              (Math.random() - 0.5) * 8
+            );
+          }
+        }
+        mt.releaseLayer = minRel - 1;
+      }
+    }
+  }
+
   _spawnTarget(tDef) {
     // Every Target uses a FLAT-BOTTOM Box collider so it NEVER spontaneously rolls off on its own!
     const body = new CANNON.Body({
@@ -861,7 +1049,7 @@ class CoinPusher3D {
           );
           c.body.angularVelocity.set(3.4, 0, 0);
         }
-      } else {
+      } else if (!c.megaTower) {
         if (c._popTimer > 0) c._popTimer = Math.max(0, c._popTimer - dt);
         if (c._popCooldown > 0) c._popCooldown = Math.max(0, c._popCooldown - dt);
         if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
@@ -919,7 +1107,7 @@ class CoinPusher3D {
 
     // Snapshot post-Cannon positions & reset squeeze/pinch telemetry
     for (const c of this.coins) {
-      if (!c.inChute) {
+      if (!c.inChute && !c.megaTower) {
         c._preX = c.body.position.x;
         c._preZ = c.body.position.z;
         c._squeeze = 0;
@@ -937,7 +1125,7 @@ class CoinPusher3D {
     const minLowerZ = pusherFrontZ + COIN_RADIUS;
     const upperTopY = 0.585 + COIN_HEIGHT * 0.5;
     for (const c of this.coins) {
-      if (c.inChute) continue;
+      if (c.inChute || c.megaTower) continue;
       const p = c.body.position;
       if (c.body.angularFactor.x === 0 && c.body.velocity.y > 0) {
         c.body.velocity.y = 0;
@@ -964,7 +1152,8 @@ class CoinPusher3D {
     }
 
     // 2. Two-pass exact mass-weighted same-layer XZ disk separation -> ZERO coin overlap & crisp chain-reaction pushing!
-    const deckCoins = this.coins.filter(c => !c.inChute && c.body.position.y > -0.1);
+    const deckCoins = this.coins.filter(c => !c.inChute && !c.megaTower && c.body.position.y > -0.1);
+    this._updateMegaTowers(dt, deckCoins);
     const coinDiam = COIN_RADIUS * 2 + 0.005;
     const wallMaxX = this.deckW / 2 - COIN_RADIUS - 0.02;
     for (let pass = 0; pass < 2; pass++) {

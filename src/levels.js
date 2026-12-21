@@ -34,17 +34,18 @@ export const COIN_LEVELS = [
   },
   {
     level: 3,
-    name: "Rừng Đinh Plinko",
+    name: "Tháp Xu Khổng Lồ 390",
     coins: 100,
     pusherSpeed: 1.75,
-    pusherAmp: 0.74,
-    deckWidth: 5.2,
+    pusherAmp: 0.76,
+    deckWidth: 5.4,
     theme: { body: 0x1e1b4b, trim: 0x8b5cf6, hood: 0xec4899, ledA: 0xe879f9, ledB: 0x38bdf8 },
-    structure: "dense_plinko",
+    structure: "classic",
     coinLayers: 2,
-    towers: [{ x: 0, z: 0.9, count: 6 }],
-    targets: [{ kind: "rubik", x: -0.6, z: 0.3, mass: 2.6 }],
-    tip: "📌 Chốt nảy Plinko dày đặc! Quan sát hướng nảy để dồn xu vào phía sau Khối Rubik!"
+    megaTowers: [{ x: -0.35, z: 1.08, layers: 20, ringR: 0.72 }],
+    towers: [{ x: 1.35, z: 0.85, count: 9 }],
+    targets: [{ kind: "rubik", x: 1.1, z: 0.28, mass: 2.6 }],
+    tip: "🗼 MEGA THÁP XU 20 TẦNG! Đẩy chân tháp trượt ra mép để làm đổ sập cả cơn thác xu!"
   },
   {
     level: 4,
