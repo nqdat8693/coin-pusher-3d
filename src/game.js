@@ -933,6 +933,33 @@ class CoinPusher3D {
       }
     }
 
+    // Exact same-layer XZ disk separation on deck -> ZERO coin-to-coin Z-fighting/overlap EVER!
+    const deckCoins = this.coins.filter(c => !c.inChute && c.body.position.y > -0.1);
+    const coinDiam = COIN_RADIUS * 2 + 0.004;
+    for (let i = 0; i < deckCoins.length; i++) {
+      const a = deckCoins[i].body;
+      for (let j = i + 1; j < deckCoins.length; j++) {
+        const b = deckCoins[j].body;
+        if (Math.abs(a.position.y - b.position.y) > COIN_HEIGHT * 0.65) continue;
+        const dx = b.position.x - a.position.x;
+        const dz = b.position.z - a.position.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 0.00001 && d2 < coinDiam * coinDiam) {
+          const d = Math.sqrt(d2);
+          const overlap = coinDiam - d;
+          const invA = a.invMass || 0.2;
+          const invB = b.invMass || 0.2;
+          const invSum = invA + invB;
+          const nx = dx / d;
+          const nz = dz / d;
+          a.position.x -= nx * overlap * (invA / invSum);
+          a.position.z -= nz * overlap * (invA / invSum);
+          b.position.x += nx * overlap * (invB / invSum);
+          b.position.z += nz * overlap * (invB / invSum);
+        }
+      }
+    }
+
     // Exact non-overlapping elastic disk-vs-disk collision for coins inside the slim 80° chute!
     const chuteCoins = this.coins.filter(c => c.inChute);
     const minDist = COIN_RADIUS * 2 + 0.01;
