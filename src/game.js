@@ -384,11 +384,11 @@ class CoinPusher3D {
       addStaticBox(0.1, 0.22, 0.4, sx, 4.32, DECK_BACK_Z + 0.45, neonA, null);
     });
 
-    // Wide Plinko front glass guide (0.96 deep so coins NEVER wedge!)
-    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.14, roughness: 0.06 });
-    addStaticBox(W, 2.9, 0.06, 0, 2.95, DECK_BACK_Z + 0.96, glassMat, this.matDeck);
+    // Slim Plinko front glass guide (0.24 deep -> keeps coins upright in a single plane like a real arcade machine!)
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.16, roughness: 0.06 });
+    addStaticBox(W, 2.75, 0.06, 0, 3.05, DECK_BACK_Z + 0.27, glassMat, this.matDeck);
 
-    // Wide-spaced Brass Plinko Bounce Pins (gap >= 1.25 vs coin diameter 0.70 -> ZERO jamming!)
+    // Wide-spaced Brass Plinko Bounce Pins inside the slim chute (gap >= 1.25 vs coin diameter 0.70 -> ZERO jamming!)
     const pinRows = cfg.structure === "dense_plinko"
       ? [
           { y: 3.55, xs: [-1.45, 0.0, 1.45] },
@@ -400,8 +400,8 @@ class CoinPusher3D {
           { y: 2.35, xs: [-1.9, -0.65, 0.65, 1.9] }
         ];
 
-    const pinGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.92, 12);
-    const pinShape = new CANNON.Cylinder(0.08, 0.08, 0.92, 10);
+    const pinGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.24, 12);
+    const pinShape = new CANNON.Cylinder(0.075, 0.075, 0.24, 10);
     const pinQuat = new CANNON.Quaternion();
     pinQuat.setFromEuler(Math.PI / 2, 0, 0);
     for (const row of pinRows) {
@@ -409,12 +409,12 @@ class CoinPusher3D {
         if (Math.abs(px) > W / 2 - 0.35) continue;
         const pm = new THREE.Mesh(pinGeo, brassMat);
         pm.rotation.x = Math.PI / 2;
-        pm.position.set(px, row.y, DECK_BACK_Z + 0.46);
+        pm.position.set(px, row.y, DECK_BACK_Z + 0.12);
         this.cabinetGroup.add(pm);
 
         const pb = new CANNON.Body({ mass: 0, material: this.matPin });
         pb.addShape(pinShape, new CANNON.Vec3(0, 0, 0), pinQuat);
-        pb.position.set(px, row.y, DECK_BACK_Z + 0.46);
+        pb.position.set(px, row.y, DECK_BACK_Z + 0.12);
         this.world.addBody(pb);
       }
     }
@@ -608,8 +608,8 @@ class CoinPusher3D {
     s.settleTimer = 0;
     sound.playInsert();
 
-    // Spawn visibly right below the stainless slot plate & above the brass Plinko pins!
-    this._spawnCoin(sx + (Math.random() - 0.5) * 0.08, 3.92, DECK_BACK_Z + 0.46, true, true);
+    // Spawn upright cleanly inside the slim Plinko chute right above the brass pins!
+    this._spawnCoin(sx + (Math.random() - 0.5) * 0.08, 3.92, DECK_BACK_Z + 0.12, true, true);
     this._updateHud();
   }
 
