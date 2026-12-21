@@ -388,16 +388,16 @@ class CoinPusher3D {
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.14, roughness: 0.06 });
     addStaticBox(W, 2.9, 0.06, 0, 2.95, DECK_BACK_Z + 0.96, glassMat, this.matDeck);
 
-    // Offset Brass Plinko Bounce Pins (offset from slotXs so coins NEVER stall dead-center!)
+    // Wide-spaced Brass Plinko Bounce Pins (gap >= 1.25 vs coin diameter 0.70 -> ZERO jamming!)
     const pinRows = cfg.structure === "dense_plinko"
       ? [
-          { y: 3.55, xs: [-1.45, -0.48, 0.48, 1.45] },
-          { y: 2.85, xs: [-1.95, -0.96, 0.22, 1.18, 2.02] },
-          { y: 2.15, xs: [-1.45, -0.48, 0.48, 1.45] }
+          { y: 3.55, xs: [-1.45, 0.0, 1.45] },
+          { y: 2.75, xs: [-1.95, -0.68, 0.68, 1.95] },
+          { y: 1.95, xs: [-1.45, 0.0, 1.45] }
         ]
       : [
-          { y: 3.35, xs: [-1.35, -0.45, 0.45, 1.35] },
-          { y: 2.45, xs: [-1.85, -0.9, 0.22, 1.12, 1.92] }
+          { y: 3.35, xs: [-1.4, 0.0, 1.4] },
+          { y: 2.35, xs: [-1.9, -0.65, 0.65, 1.9] }
         ];
 
     const pinGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.92, 12);
