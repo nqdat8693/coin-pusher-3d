@@ -1,15 +1,15 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=3";
-import { sound } from "./audio.js?v=3";
+import { COIN_LEVELS } from "./levels.js?v=4";
+import { sound } from "./audio.js?v=4";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
 const DECK_FRONT_Z = 2.35;
 const DECK_BACK_Z = -2.85;
 const CHUTE_TILT = (10 * Math.PI) / 180; // 80° from horizontal = 10° tilted from vertical!
-const CHUTE_GAP = COIN_HEIGHT * 1.45;    // Tight ~1-coin-thickness glass gap so coins stay flat on the 80° ramp!
+const CHUTE_GAP = COIN_HEIGHT * 2.15;    // ~0.18: keeps coins upright (<< 0.70 diam) with ZERO glass pinching!
 const CHUTE_BASE_Y = 1.55;
 const CHUTE_BASE_Z = DECK_BACK_Z + 0.45;
 const STORAGE_CLEARED = "coin_pusher_365_cleared_v1";
@@ -326,7 +326,7 @@ class CoinPusher3D {
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matCoin, { friction: 0.28, restitution: 0.1 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matDeck, { friction: 0.24, restitution: 0.08 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPusher, { friction: 0.62, restitution: 0.05 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPin, { friction: 0.04, restitution: 0.45 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPin, { friction: 0.0, restitution: 0.38 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matDeck, { friction: 0.42, restitution: 0.05 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matCoin, { friction: 0.46, restitution: 0.08 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matPusher, { friction: 0.6, restitution: 0.05 }));
@@ -428,16 +428,16 @@ class CoinPusher3D {
       addStaticBox(0.1, 0.2, 0.32, sx, slotTop.y, slotTop.z, neonA, null);
     });
 
-    // 4. Brass Plinko Bounce Pegs perpendicular to the 80° ramp spanning the exact glass gap!
+    // 4. Brass Plinko Bounce Pegs perpendicular to the 80° ramp (offset from all 5 slots so coins never balance on top!)
     const pinRows = cfg.structure === "dense_plinko"
       ? [
-          { s: 2.15, xs: [-1.45, 0.0, 1.45] },
-          { s: 1.40, xs: [-1.95, -0.68, 0.68, 1.95] },
-          { s: 0.65, xs: [-1.45, 0.0, 1.45] }
+          { s: 2.15, xs: [-1.45, -0.25, 1.15] },
+          { s: 1.40, xs: [-1.95, -0.75, 0.55, 1.85] },
+          { s: 0.65, xs: [-1.35, 0.25, 1.45] }
         ]
       : [
-          { s: 1.95, xs: [-1.4, 0.0, 1.4] },
-          { s: 1.00, xs: [-1.9, -0.65, 0.65, 1.9] }
+          { s: 1.95, xs: [-1.35, 0.22, 1.45] },
+          { s: 1.00, xs: [-1.85, -0.62, 0.72, 1.92] }
         ];
 
     const pinLen = CHUTE_GAP + 0.04;
@@ -796,12 +796,15 @@ class CoinPusher3D {
     this.pusherBody.velocity.set(0, 0, velZ);
     this.pusherBody.position.z = targetZ;
 
-    // Anti-jam guard for Plinko zone: a coin can NEVER balance/wedge on a brass pin!
+    // Anti-jam guard for 80° Plinko ramp: coins ALWAYS glide briskly down and can NEVER pinch or stall!
     for (const c of this.coins) {
-      if (c.body.position.y > 1.35 && c.body.velocity.lengthSquared() < 0.9) {
+      if (c.body.position.y > 1.45 && c.body.position.z < DECK_BACK_Z + 1.05) {
         c.body.wakeUp();
-        c.body.velocity.x += (c.body.position.x >= 0 ? -1 : 1) * (1.2 + Math.random() * 0.8);
-        c.body.velocity.y -= 2.5;
+        if (c.body.velocity.y > -1.6) {
+          c.body.velocity.y = -2.8;
+          c.body.velocity.x += (c.body.position.x >= 0 ? -1 : 1) * (0.9 + Math.random() * 0.7);
+          c.body.velocity.z = 2.8 * Math.sin(CHUTE_TILT);
+        }
       }
       if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
         c.body.wakeUp();
