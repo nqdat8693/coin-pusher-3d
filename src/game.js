@@ -8,6 +8,10 @@ const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
 const DECK_FRONT_Z = 2.35;
 const DECK_BACK_Z = -2.85;
+const CHUTE_TILT = (10 * Math.PI) / 180; // 80° from horizontal = 10° tilted from vertical!
+const CHUTE_GAP = COIN_HEIGHT * 1.45;    // Tight ~1-coin-thickness glass gap so coins stay flat on the 80° ramp!
+const CHUTE_BASE_Y = 1.55;
+const CHUTE_BASE_Z = DECK_BACK_Z + 0.45;
 const STORAGE_CLEARED = "coin_pusher_365_cleared_v1";
 
 function makeCoinTexture(isGold = false) {
@@ -378,43 +382,81 @@ class CoinPusher3D {
       this.cabinetGroup.add(col);
     });
 
-    // 5 Chunky slot plates at top
+    // 80° INCLINED PLINKO RAMP + PARALLEL FRONT GLASS (spaced by ~1 coin thickness!)
+    // Local helper: convert (x, s = distance up the 80° ramp, n = normal offset off ramp) to world (x, y, z)
+    const rampPoint = (x, s, n) => ({
+      x,
+      y: CHUTE_BASE_Y + s * Math.cos(CHUTE_TILT) + n * Math.sin(CHUTE_TILT),
+      z: CHUTE_BASE_Z - s * Math.sin(CHUTE_TILT) + n * Math.cos(CHUTE_TILT)
+    });
+    const rampLen = 2.95;
+    const rampQuat = new CANNON.Quaternion();
+    rampQuat.setFromEuler(-CHUTE_TILT, 0, 0);
+
+    // 1. Back 80° inclined sliding board (glossy matte black)
+    const rampMid = rampPoint(0, rampLen / 2, -0.05);
+    const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(W, rampLen, 0.1), bodyMat);
+    rampMesh.position.set(rampMid.x, rampMid.y, rampMid.z);
+    rampMesh.rotation.x = -CHUTE_TILT;
+    rampMesh.receiveShadow = true;
+    this.cabinetGroup.add(rampMesh);
+
+    const rampBody = new CANNON.Body({ mass: 0, material: this.matPin }); // low-friction smooth slide!
+    rampBody.addShape(new CANNON.Box(new CANNON.Vec3(W / 2, rampLen / 2, 0.05)));
+    rampBody.position.set(rampMid.x, rampMid.y, rampMid.z);
+    rampBody.quaternion.copy(rampQuat);
+    this.world.addBody(rampBody);
+
+    // 2. Parallel front glass pane spaced by CHUTE_GAP (~1.45x coin thickness)
+    const glassMid = rampPoint(0, rampLen / 2, CHUTE_GAP + 0.03);
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.16, roughness: 0.06 });
+    const glassMesh = new THREE.Mesh(new THREE.BoxGeometry(W, rampLen, 0.06), glassMat);
+    glassMesh.position.set(glassMid.x, glassMid.y, glassMid.z);
+    glassMesh.rotation.x = -CHUTE_TILT;
+    this.cabinetGroup.add(glassMesh);
+
+    const glassBody = new CANNON.Body({ mass: 0, material: this.matPin });
+    glassBody.addShape(new CANNON.Box(new CANNON.Vec3(W / 2, rampLen / 2, 0.03)));
+    glassBody.position.set(glassMid.x, glassMid.y, glassMid.z);
+    glassBody.quaternion.copy(rampQuat);
+    this.world.addBody(glassBody);
+
+    // 3. 5 Chunky slot plates aligned at top of the 80° ramp
+    const slotTop = rampPoint(0, rampLen + 0.08, CHUTE_GAP * 0.5);
     this.slotXs.forEach(sx => {
-      addStaticBox(0.62, 0.38, 0.36, sx, 4.32, DECK_BACK_Z + 0.45, steelMat, null);
-      addStaticBox(0.1, 0.22, 0.4, sx, 4.32, DECK_BACK_Z + 0.45, neonA, null);
+      addStaticBox(0.62, 0.34, 0.28, sx, slotTop.y, slotTop.z, steelMat, null);
+      addStaticBox(0.1, 0.2, 0.32, sx, slotTop.y, slotTop.z, neonA, null);
     });
 
-    // Slim Plinko front glass guide (0.24 deep -> keeps coins upright in a single plane like a real arcade machine!)
-    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.16, roughness: 0.06 });
-    addStaticBox(W, 2.75, 0.06, 0, 3.05, DECK_BACK_Z + 0.27, glassMat, this.matDeck);
-
-    // Wide-spaced Brass Plinko Bounce Pins inside the slim chute (gap >= 1.25 vs coin diameter 0.70 -> ZERO jamming!)
+    // 4. Brass Plinko Bounce Pegs perpendicular to the 80° ramp spanning the exact glass gap!
     const pinRows = cfg.structure === "dense_plinko"
       ? [
-          { y: 3.55, xs: [-1.45, 0.0, 1.45] },
-          { y: 2.75, xs: [-1.95, -0.68, 0.68, 1.95] },
-          { y: 1.95, xs: [-1.45, 0.0, 1.45] }
+          { s: 2.15, xs: [-1.45, 0.0, 1.45] },
+          { s: 1.40, xs: [-1.95, -0.68, 0.68, 1.95] },
+          { s: 0.65, xs: [-1.45, 0.0, 1.45] }
         ]
       : [
-          { y: 3.35, xs: [-1.4, 0.0, 1.4] },
-          { y: 2.35, xs: [-1.9, -0.65, 0.65, 1.9] }
+          { s: 1.95, xs: [-1.4, 0.0, 1.4] },
+          { s: 1.00, xs: [-1.9, -0.65, 0.65, 1.9] }
         ];
 
-    const pinGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.24, 12);
-    const pinShape = new CANNON.Cylinder(0.075, 0.075, 0.24, 10);
+    const pinLen = CHUTE_GAP + 0.04;
+    const pinGeo = new THREE.CylinderGeometry(0.075, 0.075, pinLen, 14);
+    const pinShape = new CANNON.Cylinder(0.075, 0.075, pinLen, 10);
     const pinQuat = new CANNON.Quaternion();
-    pinQuat.setFromEuler(Math.PI / 2, 0, 0);
+    pinQuat.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
     for (const row of pinRows) {
       for (const px of row.xs) {
         if (Math.abs(px) > W / 2 - 0.35) continue;
+        const pt = rampPoint(px, row.s, CHUTE_GAP * 0.5);
         const pm = new THREE.Mesh(pinGeo, brassMat);
-        pm.rotation.x = Math.PI / 2;
-        pm.position.set(px, row.y, DECK_BACK_Z + 0.12);
+        pm.position.set(pt.x, pt.y, pt.z);
+        pm.quaternion.copy(pinQuat);
         this.cabinetGroup.add(pm);
 
         const pb = new CANNON.Body({ mass: 0, material: this.matPin });
         pb.addShape(pinShape, new CANNON.Vec3(0, 0, 0), pinQuat);
-        pb.position.set(px, row.y, DECK_BACK_Z + 0.12);
+        pb.position.set(pt.x, pt.y, pt.z);
         this.world.addBody(pb);
       }
     }
@@ -494,9 +536,13 @@ class CoinPusher3D {
     body.position.set(x, y, z);
 
     if (isDropped) {
-      // Slightly tilted vertical coin with crisp downward momentum so it NEVER stalls on pins!
-      body.quaternion.setFromEuler(Math.PI / 2, 0, (Math.random() - 0.5) * 0.25);
-      body.velocity.set((Math.random() - 0.5) * 0.55, -3.2, 0.15);
+      // Align coin flat onto the 80° inclined plane inside the 1-coin-thickness glass gap!
+      body.quaternion.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
+      body.velocity.set(
+        (Math.random() - 0.5) * 0.45,
+        -2.6 * Math.cos(CHUTE_TILT),
+        2.6 * Math.sin(CHUTE_TILT)
+      );
       body.addEventListener("collide", e => {
         const impact = Math.abs(e.contact.getImpactVelocityAlongNormal());
         if (impact > 1.6) {
@@ -608,8 +654,11 @@ class CoinPusher3D {
     s.settleTimer = 0;
     sound.playInsert();
 
-    // Spawn upright cleanly inside the slim Plinko chute right above the brass pins!
-    this._spawnCoin(sx + (Math.random() - 0.5) * 0.08, 3.92, DECK_BACK_Z + 0.12, true, true);
+    // Spawn coin flat inside the 80° inclined glass gap right below the chosen slot!
+    const sSpawn = 2.68;
+    const sy = CHUTE_BASE_Y + sSpawn * Math.cos(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.sin(CHUTE_TILT);
+    const sz = CHUTE_BASE_Z - sSpawn * Math.sin(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.cos(CHUTE_TILT);
+    this._spawnCoin(sx + (Math.random() - 0.5) * 0.06, sy, sz, true, true);
     this._updateHud();
   }
 
