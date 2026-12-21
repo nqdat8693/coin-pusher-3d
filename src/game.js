@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=13";
-import { sound } from "./audio.js?v=13";
+import { COIN_LEVELS } from "./levels.js?v=14";
+import { sound } from "./audio.js?v=14";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -506,27 +506,28 @@ class CoinPusher3D {
     chute.rotation.x = 0.24;
     this.cabinetGroup.add(chute);
 
-    // Solid Back-Stop Wall right below the 80° chute exit (z = -2.48) so NO coin can EVER fall behind the pusher!
-    // When the upper pusher retracts underneath this wall, the wall sweeps every coin FORWARD onto the lower deck!
+    // Solid 90°-perpendicular Back-Stop Wall flush with upper pusher top (y = 0.56) -> sweeps coins cleanly forward!
     addStaticBox(W + 0.1, 1.12, 0.22, 0, 1.12, CHUTE_BASE_Z - 0.18, bodyMat, this.matWall);
 
-    // Kinematic Moving Upper Pusher Shelf — extra-long (depth 3.4) so its back edge NEVER leaves the Back-Stop Wall (ZERO gap!)
+    // Kinematic Moving Upper Pusher Shelf — dead-flush with lower floor (bottom = 0.000, height = 0.56)
+    // and clean 90°-perpendicular vertical push face (no overhanging lip!) so coins NEVER wedge or pop up!
     const pusherDepth = 3.4;
     this.pusherMesh = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.56, pusherDepth), steelMat);
     this.pusherMesh.castShadow = true;
     this.pusherMesh.receiveShadow = true;
     this.cabinetGroup.add(this.pusherMesh);
 
-    const bumper = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, 0.18, 0.14), hoodMat);
-    bumper.position.set(0, 0.18, pusherDepth / 2 - 0.02);
-    this.pusherMesh.add(bumper);
-    const glow = new THREE.Mesh(new THREE.BoxGeometry(W - 0.12, 0.06, 0.06), neonA);
-    glow.position.set(0, 0.26, pusherDepth / 2 + 0.04);
+    // Flush decorative trim strip embedded flat on the vertical front face (zero overhang!)
+    const frontStrip = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.12, 0.02), hoodMat);
+    frontStrip.position.set(0, 0.2, pusherDepth / 2 + 0.005);
+    this.pusherMesh.add(frontStrip);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, 0.04, 0.02), neonA);
+    glow.position.set(0, 0.26, pusherDepth / 2 + 0.008);
     this.pusherMesh.add(glow);
 
     this.pusherBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, material: this.matPusher });
     this.pusherBody.addShape(new CANNON.Box(new CANNON.Vec3((W - 0.08) / 2, 0.28, pusherDepth / 2)));
-    this.pusherBody.position.set(0, 0.285, -2.22);
+    this.pusherBody.position.set(0, 0.28, -2.22); // Exact bottom y = 0.000 flush with floor!
     this.world.addBody(this.pusherBody);
   }
 
