@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js";
-import { sound } from "./audio.js";
+import { COIN_LEVELS } from "./levels.js?v=3";
+import { sound } from "./audio.js?v=3";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
