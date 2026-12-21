@@ -532,10 +532,10 @@ class CoinPusher3D {
     const isGold = isDropped || forceGold || Math.random() < 0.45;
     // Heavier realistic coin weights: Gold = 5.5 (stronger pushing punch!), Silver = 3.5
     const body = new CANNON.Body({
-      mass: isGold ? 5.5 : 3.5,
+      mass: isGold ? 6.0 : 3.2,
       material: this.matCoin,
       linearDamping: 0.04,
-      angularDamping: 0.68,
+      angularDamping: isGold ? 0.8 : 0.62,
       sleepSpeedLimit: 0.12,
       sleepTimeLimit: 0.55
     });
@@ -570,7 +570,7 @@ class CoinPusher3D {
     mesh.quaternion.copy(body.quaternion);
     this.dynamicGroup.add(mesh);
 
-    const coin = { body, mesh, inChute: isDropped };
+    const coin = { body, mesh, inChute: isDropped, isGold };
     this.coins.push(coin);
     return coin;
   }
@@ -884,7 +884,8 @@ class CoinPusher3D {
               frontLoadMass += t.body.mass;
             }
           }
-          if (frontLoadMass < 6.0) {
+          const buckleThreshold = c.isGold ? 12.0 : 6.0;
+          if (frontLoadMass < buckleThreshold) {
             // Keep strictly flat on the steel floor (only Y-spin allowed, zero upward popping!)
             c.body.angularFactor.set(0, 1, 0);
             c.body.angularVelocity.x = 0;
