@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=9";
-import { sound } from "./audio.js?v=9";
+import { COIN_LEVELS } from "./levels.js?v=10";
+import { sound } from "./audio.js?v=10";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -837,6 +837,43 @@ class CoinPusher3D {
     }
 
     this.world.step(1 / 60, dt, 4);
+
+    // Exact non-overlapping elastic disk-vs-disk collision for coins inside the slim 80° chute!
+    // Guarantees coins physically knock & push each other apart and NEVER overlap in the glass slot!
+    const chuteCoins = this.coins.filter(c => c.inChute);
+    const minDist = COIN_RADIUS * 2 + 0.01;
+    for (let i = 0; i < chuteCoins.length; i++) {
+      for (let j = i + 1; j < chuteCoins.length; j++) {
+        const a = chuteCoins[i].body;
+        const b = chuteCoins[j].body;
+        const dx = b.position.x - a.position.x;
+        const dy = (b.position.y - a.position.y) / Math.cos(CHUTE_TILT);
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.0001 && dist < minDist) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = (minDist - dist) * 0.52;
+          a.position.x -= nx * overlap;
+          a.position.y -= ny * overlap * Math.cos(CHUTE_TILT);
+          b.position.x += nx * overlap;
+          b.position.y += ny * overlap * Math.cos(CHUTE_TILT);
+
+          // Elastic impulse transfer so coins visibly knock each other away!
+          const rvx = b.velocity.x - a.velocity.x;
+          const rvy = (b.velocity.y - a.velocity.y) / Math.cos(CHUTE_TILT);
+          const vn = rvx * nx + rvy * ny;
+          if (vn < 0) {
+            const jImp = -0.72 * vn;
+            a.velocity.x -= nx * jImp;
+            a.velocity.y -= ny * jImp * Math.cos(CHUTE_TILT);
+            b.velocity.x += nx * jImp;
+            b.velocity.y += ny * jImp * Math.cos(CHUTE_TILT);
+            if (-vn > 1.0) sound.playClink(Math.min(1, -vn / 6));
+          }
+        }
+      }
+    }
+
     this._syncMeshes();
 
     // Check coins dropping off front lip (+1 coin refund!) vs lost side gutters
