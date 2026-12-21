@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=10";
-import { sound } from "./audio.js?v=10";
+import { COIN_LEVELS } from "./levels.js?v=11";
+import { sound } from "./audio.js?v=11";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -250,12 +250,17 @@ class CoinPusher3D {
       }
     }
 
-    // Upper pusher shelf starter coins
-    const upperCols = Math.max(4, cols - 1);
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < upperCols; c++) {
-        const x = -((upperCols - 1) * 0.8) / 2 + c * 0.8 + (Math.random() - 0.5) * 0.08;
-        this._spawnCoin(x, 0.64, -1.95 + r * 0.72, false);
+    // Rich, packed 2-layer carpet of coins on the Upper Pusher Shelf (ready to cascade immediately!)
+    const upperCols = Math.max(5, Math.floor((this.deckW - 0.5) / 0.74));
+    for (let uLayer = 0; uLayer < 2; uLayer++) {
+      const uRows = uLayer === 0 ? 3 : 2;
+      const uCols = uLayer === 0 ? upperCols : Math.max(4, upperCols - 1);
+      for (let r = 0; r < uRows; r++) {
+        for (let c = 0; c < uCols; c++) {
+          const x = -((uCols - 1) * 0.74) / 2 + c * 0.74 + (r % 2 ? 0.1 : -0.1) + (Math.random() - 0.5) * 0.06;
+          const z = -2.18 + r * 0.68 + uLayer * 0.22 + (Math.random() - 0.5) * 0.05;
+          this._spawnCoin(x, 0.64 + uLayer * 0.11, z, false);
+        }
       }
     }
 
