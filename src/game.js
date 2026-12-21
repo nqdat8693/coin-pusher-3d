@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=26";
-import { sound } from "./audio.js?v=26";
+import { COIN_LEVELS } from "./levels.js?v=27";
+import { sound } from "./audio.js?v=27";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -248,13 +248,13 @@ class CoinPusher3D {
       }
     }
 
-    // Neat, dense FLAT carpet of coins on the Upper Pusher Shelf (plenty of clearance from back-stop wall!)
+    // Neat, dense FLAT carpet of coins on the Upper Pusher Shelf (top of pusher is now y = 0.665)
     const upperCols = Math.max(5, Math.floor((this.deckW - 0.5) / 0.78));
     for (let r = 0; r < 2; r++) {
       for (let c = 0; c < upperCols; c++) {
         const x = -((upperCols - 1) * 0.78) / 2 + c * 0.78 + (r % 2 ? 0.08 : -0.08);
         const z = -1.55 + r * 0.76;
-        this._spawnCoin(x, 0.605, z, false);
+        this._spawnCoin(x, 0.71, z, false);
       }
     }
 
@@ -500,18 +500,17 @@ class CoinPusher3D {
     chute.rotation.x = 0.24;
     this.cabinetGroup.add(chute);
 
-    // Solid 90°-perpendicular Back-Stop Wall flush with upper pusher top (y = 0.56) -> sweeps coins cleanly forward!
-    addStaticBox(W + 0.1, 1.12, 0.22, 0, 1.12, CHUTE_BASE_Z - 0.18, bodyMat, this.matWall);
+    // Solid 90°-perpendicular Back-Stop Wall flush with upper pusher top (y = 0.665) -> sweeps upper coins cleanly forward!
+    addStaticBox(W + 0.1, 1.12, 0.22, 0, 1.225, CHUTE_BASE_Z - 0.18, bodyMat, this.matWall);
 
-    // Kinematic Moving Upper Pusher Shelf — dead-flush with lower floor (bottom = 0.000, height = 0.56)
-    // and clean 90°-perpendicular vertical push face (no overhanging lip!) so coins NEVER wedge or pop up!
+    // Kinematic Moving Upper Pusher Shelf with real-life 1-coin-thick bottom clearance (bottom y = 0.105 > 0.085 coin height!)
+    // Layer-1 floor coins glide cleanly underneath, while Layer-2+ coins & prizes are shoved forward by the vertical front face!
     const pusherDepth = 3.4;
     this.pusherMesh = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.56, pusherDepth), steelMat);
     this.pusherMesh.castShadow = true;
     this.pusherMesh.receiveShadow = true;
     this.cabinetGroup.add(this.pusherMesh);
 
-    // Flush decorative trim strip embedded flat on the vertical front face (zero overhang!)
     const frontStrip = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.12, 0.02), hoodMat);
     frontStrip.position.set(0, 0.2, pusherDepth / 2 + 0.005);
     this.pusherMesh.add(frontStrip);
@@ -521,7 +520,7 @@ class CoinPusher3D {
 
     this.pusherBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, material: this.matPusher });
     this.pusherBody.addShape(new CANNON.Box(new CANNON.Vec3((W - 0.08) / 2, 0.28, pusherDepth / 2)));
-    this.pusherBody.position.set(0, 0.28, -2.22); // Exact bottom y = 0.000 flush with floor!
+    this.pusherBody.position.set(0, 0.385, -2.22); // Bottom = 0.105 (1-coin clearance!), Top = 0.665!
     this.world.addBody(this.pusherBody);
   }
 
@@ -877,9 +876,9 @@ class CoinPusher3D {
         //   (b) squeezed against a massive >=6x heavier pile/target directly in front!
         const p = c.body.position;
         const pusherFrontZ = targetZ + 1.7;
-        // STRICT Layer-1-only height window (0.072 < Layer 2 at 0.127) -> NEVER grabs Layer 2 coins!
+        // STRICT Layer-1-only height window (0.072 lower, 0.665..0.74 upper) -> NEVER grabs Layer 2 coins!
         const onLowerFloor = (p.y > 0.0 && p.y < 0.072 && p.z < DECK_FRONT_Z - 0.28 && Math.abs(p.x) < this.deckW / 2 - 0.26);
-        const onUpperFloor = (p.y > 0.56 && p.y < 0.635 && p.z < pusherFrontZ - 0.26 && Math.abs(p.x) < this.deckW / 2 - 0.26);
+        const onUpperFloor = (p.y > 0.66 && p.y < 0.74 && p.z < pusherFrontZ - 0.26 && Math.abs(p.x) < this.deckW / 2 - 0.26);
 
         if (onLowerFloor || onUpperFloor) {
           // Check if blocked directly ahead by a massive heavy pile (>= 6x coin mass)
@@ -919,7 +918,8 @@ class CoinPusher3D {
 
     this.world.step(1 / 60, dt, 2);
 
-    // 1. Hard-clamp against Back-Stop Wall (upper shelf) & Moving Pusher Front Face (lower deck) -> ZERO clipping into machine!
+    // 1. Hard-clamp against Back-Stop Wall (upper shelf y > 0.62) & Moving Pusher Front Face (Layer 2+ y = 0.10..0.62)!
+    // Layer-1 coins (y <= 0.10) glide cleanly UNDERNEATH the pusher's 1-coin bottom gap just like a real Coin Pusher 365!
     const minUpperZ = CHUTE_BASE_Z - 0.06 + COIN_RADIUS;
     const minLowerZ = targetZ + 1.7 + COIN_RADIUS;
     for (const c of this.coins) {
@@ -928,10 +928,10 @@ class CoinPusher3D {
       if (c.body.angularFactor.x === 0 && c.body.velocity.y > 0) {
         c.body.velocity.y = 0;
       }
-      if (p.y > 0.48 && p.z < minUpperZ) {
+      if (p.y > 0.62 && p.z < minUpperZ) {
         p.z = minUpperZ;
         if (c.body.velocity.z < 0) c.body.velocity.z = 0;
-      } else if (p.y > -0.05 && p.y <= 0.48 && p.z < minLowerZ) {
+      } else if (p.y > 0.10 && p.y <= 0.62 && p.z < minLowerZ) {
         p.z = minLowerZ;
         if (c.body.velocity.z < velZ) c.body.velocity.z = Math.max(0, velZ);
       }
@@ -964,9 +964,9 @@ class CoinPusher3D {
             b.position.z += nz * overlap * (invB / invSum);
           }
         }
-        // Re-enforce pusher front & side walls after separation
-        if (a.position.y <= 0.48 && a.position.z < minLowerZ) a.position.z = minLowerZ;
-        if (a.position.y > 0.48 && a.position.z < minUpperZ) a.position.z = minUpperZ;
+        // Re-enforce pusher front (Layer 2+ only!) & side walls after separation
+        if (a.position.y > 0.10 && a.position.y <= 0.62 && a.position.z < minLowerZ) a.position.z = minLowerZ;
+        if (a.position.y > 0.62 && a.position.z < minUpperZ) a.position.z = minUpperZ;
         if (a.position.z < 1.3) {
           if (a.position.x < -wallMaxX) a.position.x = -wallMaxX;
           if (a.position.x > wallMaxX) a.position.x = wallMaxX;
