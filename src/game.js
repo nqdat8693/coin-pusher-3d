@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=4";
-import { sound } from "./audio.js?v=4";
+import { COIN_LEVELS } from "./levels.js?v=5";
+import { sound } from "./audio.js?v=5";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -393,7 +393,7 @@ class CoinPusher3D {
     const rampQuat = new CANNON.Quaternion();
     rampQuat.setFromEuler(-CHUTE_TILT, 0, 0);
 
-    // 1. Back 80° inclined sliding board (glossy matte black)
+    // 1. Back 80° inclined sliding board (visual; coins in chute smoothly track the 80° plane with zero glass pinch!)
     const rampMid = rampPoint(0, rampLen / 2, -0.05);
     const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(W, rampLen, 0.1), bodyMat);
     rampMesh.position.set(rampMid.x, rampMid.y, rampMid.z);
@@ -401,25 +401,13 @@ class CoinPusher3D {
     rampMesh.receiveShadow = true;
     this.cabinetGroup.add(rampMesh);
 
-    const rampBody = new CANNON.Body({ mass: 0, material: this.matPin }); // low-friction smooth slide!
-    rampBody.addShape(new CANNON.Box(new CANNON.Vec3(W / 2, rampLen / 2, 0.05)));
-    rampBody.position.set(rampMid.x, rampMid.y, rampMid.z);
-    rampBody.quaternion.copy(rampQuat);
-    this.world.addBody(rampBody);
-
-    // 2. Parallel front glass pane spaced by CHUTE_GAP (~1.45x coin thickness)
+    // 2. Parallel front glass pane spaced by CHUTE_GAP (visual only -> ZERO pinching between two static planes!)
     const glassMid = rampPoint(0, rampLen / 2, CHUTE_GAP + 0.03);
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.16, roughness: 0.06 });
     const glassMesh = new THREE.Mesh(new THREE.BoxGeometry(W, rampLen, 0.06), glassMat);
     glassMesh.position.set(glassMid.x, glassMid.y, glassMid.z);
     glassMesh.rotation.x = -CHUTE_TILT;
     this.cabinetGroup.add(glassMesh);
-
-    const glassBody = new CANNON.Body({ mass: 0, material: this.matPin });
-    glassBody.addShape(new CANNON.Box(new CANNON.Vec3(W / 2, rampLen / 2, 0.03)));
-    glassBody.position.set(glassMid.x, glassMid.y, glassMid.z);
-    glassBody.quaternion.copy(rampQuat);
-    this.world.addBody(glassBody);
 
     // 3. 5 Chunky slot plates aligned at top of the 80° ramp
     const slotTop = rampPoint(0, rampLen + 0.08, CHUTE_GAP * 0.5);
@@ -563,7 +551,7 @@ class CoinPusher3D {
     mesh.quaternion.copy(body.quaternion);
     this.dynamicGroup.add(mesh);
 
-    const coin = { body, mesh };
+    const coin = { body, mesh, inChute: isDropped };
     this.coins.push(coin);
     return coin;
   }
@@ -796,17 +784,36 @@ class CoinPusher3D {
     this.pusherBody.velocity.set(0, 0, velZ);
     this.pusherBody.position.z = targetZ;
 
-    // Anti-jam guard for 80° Plinko ramp: coins ALWAYS glide briskly down and can NEVER pinch or stall!
+    // Silky-smooth 80° inclined plane constraint while coin is inside the glass Plinko chute!
+    // Keeps coin gliding flat on the 80° ramp (zero glass pinching, real brass peg bounces!),
+    // then releases to 100% unconstrained 3D rigid-body physics as soon as it exits the chute bottom!
+    const chuteQuat = new CANNON.Quaternion();
+    chuteQuat.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
     for (const c of this.coins) {
-      if (c.body.position.y > 1.45 && c.body.position.z < DECK_BACK_Z + 1.05) {
+      if (c.inChute) {
         c.body.wakeUp();
-        if (c.body.velocity.y > -1.6) {
-          c.body.velocity.y = -2.8;
-          c.body.velocity.x += (c.body.position.x >= 0 ? -1 : 1) * (0.9 + Math.random() * 0.7);
-          c.body.velocity.z = 2.8 * Math.sin(CHUTE_TILT);
+        const sPos = (c.body.position.y - CHUTE_BASE_Y) / Math.cos(CHUTE_TILT);
+        if (sPos <= 0) {
+          // Exited bottom of 80° chute -> release into full 3D rigid-body physics onto the pusher!
+          c.inChute = false;
+        } else {
+          // Constrain cleanly onto the 80° ramp plane (smooth glide, zero Z-pinch!)
+          const planeZ = CHUTE_BASE_Z - sPos * Math.sin(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.cos(CHUTE_TILT);
+          c.body.position.z = planeZ;
+          c.body.velocity.z = -c.body.velocity.y * Math.tan(CHUTE_TILT);
+          c.body.quaternion.copy(chuteQuat);
+          c.body.angularVelocity.set(0, 0, c.body.angularVelocity.z * 0.85);
+          // Clamp X inside side walls
+          const maxX = this.deckW / 2 - COIN_RADIUS - 0.05;
+          if (c.body.position.x < -maxX) { c.body.position.x = -maxX; c.body.velocity.x = Math.abs(c.body.velocity.x) * 0.5; }
+          if (c.body.position.x > maxX) { c.body.position.x = maxX; c.body.velocity.x = -Math.abs(c.body.velocity.x) * 0.5; }
+          // Never stall on top of a pin apex
+          if (c.body.velocity.y > -1.0) {
+            c.body.velocity.y = -2.4;
+            c.body.velocity.x += (c.body.position.x >= 0 ? -1 : 1) * 0.9;
+          }
         }
-      }
-      if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
+      } else if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
         c.body.wakeUp();
       }
     }
