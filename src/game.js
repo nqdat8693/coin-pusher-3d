@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=14";
-import { sound } from "./audio.js?v=14";
+import { COIN_LEVELS } from "./levels.js?v=15";
+import { sound } from "./audio.js?v=15";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -837,15 +837,44 @@ class CoinPusher3D {
         if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
           c.body.wakeUp();
         }
-        // Flat-bed stability: coins lying flat on the steel floor resist artificial upward popping
-        // and transfer pure horizontal pushing force until they reach the front tipping lip!
+        // Physical Bottom-Layer Flat Lock:
+        // Coins sitting flat on the lower deck (or upper pusher bed) stay 100% flat (angularFactor = 0,1,0)
+        // and push horizontally — ONLY unlocking pitch/roll tilt when:
+        //   (a) reaching a tipping edge (front lip, upper shelf drop-off, side gutters), OR
+        //   (b) squeezed against a massive >=6x heavier pile/target directly in front!
         const p = c.body.position;
-        const onFlatBed = (p.y > 0.0 && p.y < 0.22 && p.z < DECK_FRONT_Z - 0.3 && Math.abs(p.x) < this.deckW / 2 - 0.28);
-        const onUpperBed = (p.y > 0.54 && p.y < 0.74 && p.z < targetZ + 1.45);
-        if (onFlatBed || onUpperBed) {
-          if (c.body.velocity.y > 0.15) c.body.velocity.y *= 0.25;
-          c.body.angularVelocity.x *= 0.55;
-          c.body.angularVelocity.z *= 0.55;
+        const pusherFrontZ = targetZ + 1.7;
+        const onLowerFloor = (p.y > -0.02 && p.y < 0.13 && p.z < DECK_FRONT_Z - 0.28 && Math.abs(p.x) < this.deckW / 2 - 0.26);
+        const onUpperFloor = (p.y > 0.54 && p.y < 0.67 && p.z < pusherFrontZ - 0.26 && Math.abs(p.x) < this.deckW / 2 - 0.26);
+
+        if (onLowerFloor || onUpperFloor) {
+          // Check if blocked directly ahead by a massive heavy pile (>= 6x coin mass)
+          let frontLoadMass = 0;
+          for (const t of this.targets) {
+            if (!t.won && Math.abs(t.body.position.x - p.x) < 0.7 && t.body.position.z > p.z && t.body.position.z - p.z < 0.9) {
+              frontLoadMass += t.body.mass;
+            }
+          }
+          if (frontLoadMass < 6.0) {
+            // Keep strictly flat on the steel floor (only Y-spin allowed, zero upward popping!)
+            c.body.angularFactor.set(0, 1, 0);
+            c.body.angularVelocity.x = 0;
+            c.body.angularVelocity.z = 0;
+            if (c.body.velocity.y > 0) c.body.velocity.y = 0;
+            // Gently level quaternion to stay flush with the floor
+            const e = new THREE.Euler().setFromQuaternion(
+              new THREE.Quaternion(c.body.quaternion.x, c.body.quaternion.y, c.body.quaternion.z, c.body.quaternion.w),
+              "YXZ"
+            );
+            const flatQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, e.y, 0, "YXZ"));
+            c.body.quaternion.set(flatQ.x, flatQ.y, flatQ.z, flatQ.w);
+          } else {
+            // Massive >=6x heavy obstacle ahead -> allow natural buckling/riding up!
+            c.body.angularFactor.set(1, 1, 1);
+          }
+        } else {
+          // Over a tipping lip, falling, or stacked on top -> full 3D rigid-body tumbling!
+          c.body.angularFactor.set(1, 1, 1);
         }
       }
     }
