@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=6";
-import { sound } from "./audio.js?v=6";
+import { COIN_LEVELS } from "./levels.js?v=7";
+import { sound } from "./audio.js?v=7";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -495,22 +495,27 @@ class CoinPusher3D {
     chute.rotation.x = 0.24;
     this.cabinetGroup.add(chute);
 
-    // Kinematic Moving Upper Pusher Shelf
-    this.pusherMesh = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.56, 2.2), steelMat);
+    // Solid Back-Stop Wall right below the 80° chute exit (z = -2.48) so NO coin can EVER fall behind the pusher!
+    // When the upper pusher retracts underneath this wall, the wall sweeps every coin FORWARD onto the lower deck!
+    addStaticBox(W + 0.1, 1.12, 0.22, 0, 1.12, CHUTE_BASE_Z - 0.18, bodyMat, this.matWall);
+
+    // Kinematic Moving Upper Pusher Shelf — extra-long (depth 3.4) so its back edge NEVER leaves the Back-Stop Wall (ZERO gap!)
+    const pusherDepth = 3.4;
+    this.pusherMesh = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.56, pusherDepth), steelMat);
     this.pusherMesh.castShadow = true;
     this.pusherMesh.receiveShadow = true;
     this.cabinetGroup.add(this.pusherMesh);
 
     const bumper = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, 0.18, 0.14), hoodMat);
-    bumper.position.set(0, 0.18, 1.08);
+    bumper.position.set(0, 0.18, pusherDepth / 2 - 0.02);
     this.pusherMesh.add(bumper);
     const glow = new THREE.Mesh(new THREE.BoxGeometry(W - 0.12, 0.06, 0.06), neonA);
-    glow.position.set(0, 0.26, 1.14);
+    glow.position.set(0, 0.26, pusherDepth / 2 + 0.04);
     this.pusherMesh.add(glow);
 
     this.pusherBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, material: this.matPusher });
-    this.pusherBody.addShape(new CANNON.Box(new CANNON.Vec3((W - 0.08) / 2, 0.28, 1.1)));
-    this.pusherBody.position.set(0, 0.285, -1.62);
+    this.pusherBody.addShape(new CANNON.Box(new CANNON.Vec3((W - 0.08) / 2, 0.28, pusherDepth / 2)));
+    this.pusherBody.position.set(0, 0.285, -2.22);
     this.world.addBody(this.pusherBody);
   }
 
@@ -778,10 +783,10 @@ class CoinPusher3D {
       if (s.toastTimer <= 0) this.ui.toast.classList.add("hidden");
     }
 
-    // Reciprocating kinematic pusher motion
+    // Reciprocating kinematic pusher motion (extra-long 3.4 shelf -> front oscillates -1.24..+0.20, back ALWAYS sealed behind back-stop wall!)
     const omega = this.cfg.pusherSpeed;
     const amp = this.cfg.pusherAmp;
-    const centerZ = -1.62;
+    const centerZ = -2.22;
     const targetZ = centerZ + Math.sin(s.time * omega) * amp;
     const velZ = Math.cos(s.time * omega) * amp * omega;
     this.pusherBody.velocity.set(0, 0, velZ);
