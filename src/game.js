@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=18";
-import { sound } from "./audio.js?v=18";
+import { COIN_LEVELS } from "./levels.js?v=19";
+import { sound } from "./audio.js?v=19";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -312,11 +312,11 @@ class CoinPusher3D {
     const neonB = new THREE.MeshBasicMaterial({ color: th.ledB });
     const brassMat = new THREE.MeshPhysicalMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.18, clearcoat: 0.6 });
 
-    // Physics World — crisp gravity + stiff solver so flat coins push horizontally instead of popping up!
-    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18.5, 0) });
+    // Snappy arcade gravity (-26) + fast 8-iteration solver (60 FPS even with 100+ coins!)
+    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -26.0, 0) });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.allowSleep = true;
-    this.world.solver.iterations = 16;
+    this.world.solver.iterations = 8;
     this.world.defaultContactMaterial.contactEquationStiffness = 1e7;
     this.world.defaultContactMaterial.contactEquationRelaxation = 4;
 
@@ -543,12 +543,12 @@ class CoinPusher3D {
     body.position.set(x, y, z);
 
     if (isDropped) {
-      // Align coin flat onto the 80° inclined plane inside the 1-coin-thickness glass gap!
+      // Align coin flat onto the 80° inclined plane with crisp initial drop speed!
       body.quaternion.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
       body.velocity.set(
-        (Math.random() - 0.5) * 0.45,
-        -2.6 * Math.cos(CHUTE_TILT),
-        2.6 * Math.sin(CHUTE_TILT)
+        (Math.random() - 0.5) * 0.55,
+        -5.2 * Math.cos(CHUTE_TILT),
+        5.2 * Math.sin(CHUTE_TILT)
       );
       body.addEventListener("collide", e => {
         const impact = Math.abs(e.contact.getImpactVelocityAlongNormal());
@@ -657,7 +657,7 @@ class CoinPusher3D {
 
     const sx = this.slotXs[Math.max(0, Math.min(this.slotXs.length - 1, slotIdx))];
     s.coinsLeft--;
-    s.dropCooldown = 0.12;
+    s.dropCooldown = 0.07;
     s.settleTimer = 0;
     sound.playInsert();
 
