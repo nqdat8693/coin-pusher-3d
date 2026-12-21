@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=20";
-import { sound } from "./audio.js?v=20";
+import { COIN_LEVELS } from "./levels.js?v=21";
+import { sound } from "./audio.js?v=21";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -360,8 +360,8 @@ class CoinPusher3D {
     addStaticBox(W + 0.7, 0.9, 0.36, 0, -0.72, DECK_FRONT_Z - 0.14, trimMat, null);
     addStaticBox(W, 0.08, 0.1, 0, 0.01, DECK_FRONT_Z, neonA, null);
 
-    // Back wall + top plastic marquee hood
-    addStaticBox(W + 0.9, 5.4, 0.36, 0, 2.35, DECK_BACK_Z - 0.18, bodyMat, this.matDeck);
+    // Back decorative wall (visual only — never interferes with the 80° inclined Plinko ramp! Back-Stop Wall below seals the pusher.)
+    addStaticBox(W + 0.9, 5.4, 0.36, 0, 2.35, DECK_BACK_Z - 0.45, bodyMat, null);
     addStaticBox(W + 1.0, 0.55, 1.25, 0, 4.7, DECK_BACK_Z + 0.32, hoodMat, null);
 
     // Neon chevron strips on back wall
