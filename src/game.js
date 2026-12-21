@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=16";
-import { sound } from "./audio.js?v=16";
+import { COIN_LEVELS } from "./levels.js?v=17";
+import { sound } from "./audio.js?v=17";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -250,13 +250,13 @@ class CoinPusher3D {
       }
     }
 
-    // Neat, dense FLAT carpet of coins on the Upper Pusher Shelf (clearly forward of the back-stop wall so none tilt up!)
-    const upperCols = Math.max(5, Math.floor((this.deckW - 0.5) / 0.76));
-    for (let r = 0; r < 3; r++) {
+    // Neat, dense FLAT carpet of coins on the Upper Pusher Shelf (plenty of clearance from back-stop wall!)
+    const upperCols = Math.max(5, Math.floor((this.deckW - 0.5) / 0.78));
+    for (let r = 0; r < 2; r++) {
       for (let c = 0; c < upperCols; c++) {
-        const x = -((upperCols - 1) * 0.76) / 2 + c * 0.76 + (r % 2 ? 0.08 : -0.08);
-        const z = -1.92 + r * 0.72;
-        this._spawnCoin(x, 0.62, z, false);
+        const x = -((upperCols - 1) * 0.78) / 2 + c * 0.78 + (r % 2 ? 0.08 : -0.08);
+        const z = -1.55 + r * 0.76;
+        this._spawnCoin(x, 0.605, z, false);
       }
     }
 
@@ -811,8 +811,10 @@ class CoinPusher3D {
         c.body.wakeUp();
         const sPos = (c.body.position.y - CHUTE_BASE_Y) / Math.cos(CHUTE_TILT);
         if (sPos <= 0) {
-          // Exited bottom of 80° chute -> release into full 3D rigid-body physics onto the pusher!
+          // Exited bottom of 80° chute -> release into full 3D physics with gentle forward tip so it lays flat on the pusher!
           c.inChute = false;
+          c.body.velocity.z = Math.max(c.body.velocity.z, 0.85);
+          c.body.angularVelocity.set(3.2, 0, 0);
         } else {
           // Constrain cleanly onto the 80° ramp plane (smooth glide, zero Z-pinch!)
           const planeZ = CHUTE_BASE_Z - sPos * Math.sin(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.cos(CHUTE_TILT);
