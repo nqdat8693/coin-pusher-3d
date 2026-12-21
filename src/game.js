@@ -920,11 +920,16 @@ class CoinPusher3D {
 
     this.world.step(1 / 60, dt, 2);
 
-    // Zero teleporting! Only kill tiny upward velocity on strict Layer-1 coins so they stay calm & jitter-free.
+    // Zero teleporting! Kill tiny upward velocity on strict Layer-1 coins & hard-clamp against Back-Stop Wall so coins NEVER clip into the cabinet!
+    const minUpperZ = CHUTE_BASE_Z - 0.06 + COIN_RADIUS;
     for (const c of this.coins) {
       if (c.inChute) continue;
       if (c.body.angularFactor.x === 0 && c.body.velocity.y > 0) {
         c.body.velocity.y = 0;
+      }
+      if (c.body.position.y > 0.45 && c.body.position.z < minUpperZ) {
+        c.body.position.z = minUpperZ;
+        if (c.body.velocity.z < 0) c.body.velocity.z = 0;
       }
     }
 
