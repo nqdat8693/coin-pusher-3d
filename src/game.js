@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=25";
-import { sound } from "./audio.js?v=25";
+import { COIN_LEVELS } from "./levels.js?v=26";
+import { sound } from "./audio.js?v=26";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -919,42 +919,57 @@ class CoinPusher3D {
 
     this.world.step(1 / 60, dt, 2);
 
-    // Zero teleporting! Kill tiny upward velocity on strict Layer-1 coins & hard-clamp against Back-Stop Wall so coins NEVER clip into the cabinet!
+    // 1. Hard-clamp against Back-Stop Wall (upper shelf) & Moving Pusher Front Face (lower deck) -> ZERO clipping into machine!
     const minUpperZ = CHUTE_BASE_Z - 0.06 + COIN_RADIUS;
+    const minLowerZ = targetZ + 1.7 + COIN_RADIUS;
     for (const c of this.coins) {
       if (c.inChute) continue;
+      const p = c.body.position;
       if (c.body.angularFactor.x === 0 && c.body.velocity.y > 0) {
         c.body.velocity.y = 0;
       }
-      if (c.body.position.y > 0.45 && c.body.position.z < minUpperZ) {
-        c.body.position.z = minUpperZ;
+      if (p.y > 0.48 && p.z < minUpperZ) {
+        p.z = minUpperZ;
         if (c.body.velocity.z < 0) c.body.velocity.z = 0;
+      } else if (p.y > -0.05 && p.y <= 0.48 && p.z < minLowerZ) {
+        p.z = minLowerZ;
+        if (c.body.velocity.z < velZ) c.body.velocity.z = Math.max(0, velZ);
       }
     }
 
-    // Exact same-layer XZ disk separation on deck -> ZERO coin-to-coin Z-fighting/overlap EVER!
+    // 2. Two-pass exact mass-weighted same-layer XZ disk separation -> ZERO coin overlap & crisp chain-reaction pushing!
     const deckCoins = this.coins.filter(c => !c.inChute && c.body.position.y > -0.1);
-    const coinDiam = COIN_RADIUS * 2 + 0.004;
-    for (let i = 0; i < deckCoins.length; i++) {
-      const a = deckCoins[i].body;
-      for (let j = i + 1; j < deckCoins.length; j++) {
-        const b = deckCoins[j].body;
-        if (Math.abs(a.position.y - b.position.y) > COIN_HEIGHT * 0.65) continue;
-        const dx = b.position.x - a.position.x;
-        const dz = b.position.z - a.position.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 > 0.00001 && d2 < coinDiam * coinDiam) {
-          const d = Math.sqrt(d2);
-          const overlap = coinDiam - d;
-          const invA = a.invMass || 0.2;
-          const invB = b.invMass || 0.2;
-          const invSum = invA + invB;
-          const nx = dx / d;
-          const nz = dz / d;
-          a.position.x -= nx * overlap * (invA / invSum);
-          a.position.z -= nz * overlap * (invA / invSum);
-          b.position.x += nx * overlap * (invB / invSum);
-          b.position.z += nz * overlap * (invB / invSum);
+    const coinDiam = COIN_RADIUS * 2 + 0.005;
+    const wallMaxX = this.deckW / 2 - COIN_RADIUS - 0.02;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < deckCoins.length; i++) {
+        const a = deckCoins[i].body;
+        for (let j = i + 1; j < deckCoins.length; j++) {
+          const b = deckCoins[j].body;
+          if (Math.abs(a.position.y - b.position.y) > COIN_HEIGHT * 0.65) continue;
+          const dx = b.position.x - a.position.x;
+          const dz = b.position.z - a.position.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > 0.00001 && d2 < coinDiam * coinDiam) {
+            const d = Math.sqrt(d2);
+            const overlap = coinDiam - d;
+            const invA = a.invMass || 0.2;
+            const invB = b.invMass || 0.2;
+            const invSum = invA + invB;
+            const nx = dx / d;
+            const nz = dz / d;
+            a.position.x -= nx * overlap * (invA / invSum);
+            a.position.z -= nz * overlap * (invA / invSum);
+            b.position.x += nx * overlap * (invB / invSum);
+            b.position.z += nz * overlap * (invB / invSum);
+          }
+        }
+        // Re-enforce pusher front & side walls after separation
+        if (a.position.y <= 0.48 && a.position.z < minLowerZ) a.position.z = minLowerZ;
+        if (a.position.y > 0.48 && a.position.z < minUpperZ) a.position.z = minUpperZ;
+        if (a.position.z < 1.3) {
+          if (a.position.x < -wallMaxX) a.position.x = -wallMaxX;
+          if (a.position.x > wallMaxX) a.position.x = wallMaxX;
         }
       }
     }
