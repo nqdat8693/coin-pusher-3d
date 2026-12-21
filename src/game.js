@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=23";
-import { sound } from "./audio.js?v=23";
+import { COIN_LEVELS } from "./levels.js?v=24";
+import { sound } from "./audio.js?v=24";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -528,32 +528,25 @@ class CoinPusher3D {
 
   _spawnCoin(x, y, z, isDropped = false, forceGold = false) {
     const isGold = isDropped || forceGold || Math.random() < 0.45;
-    // Heavier realistic coin weights: Gold = 5.5 (stronger pushing punch!), Silver = 3.5
+    const coinMass = isGold ? 6.0 : 3.2;
     const body = new CANNON.Body({
-      mass: isGold ? 6.0 : 3.2,
+      type: isDropped ? CANNON.Body.KINEMATIC : CANNON.Body.DYNAMIC,
+      mass: isDropped ? 0 : coinMass,
       material: this.matCoin,
-      linearDamping: isDropped ? 0.0 : 0.12,
+      linearDamping: 0.12,
       angularDamping: isGold ? 0.85 : 0.72,
       sleepSpeedLimit: 0.24,
       sleepTimeLimit: 0.32
     });
+    body.collisionResponse = !isDropped;
     body.addShape(this._coinShape);
     body.position.set(x, y, z);
 
     if (isDropped) {
-      // Instant snappy drop right into the visible 80° chute!
-      body.quaternion.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
-      body.velocity.set(
-        (Math.random() - 0.5) * 0.6,
-        -7.2 * Math.cos(CHUTE_TILT),
-        7.2 * Math.sin(CHUTE_TILT)
-      );
+      body.quaternion.copy(this._chuteQuat);
       body.addEventListener("collide", e => {
         const impact = Math.abs(e.contact.getImpactVelocityAlongNormal());
-        if (impact > 1.6) {
-          if (e.body.material === this.matPin) sound.playPinPing();
-          else sound.playClink(Math.min(1, impact / 8));
-        }
+        if (impact > 1.6) sound.playClink(Math.min(1, impact / 8));
       });
     } else {
       body.quaternion.setFromEuler(0, Math.random() * Math.PI * 2, 0);
@@ -566,7 +559,18 @@ class CoinPusher3D {
     mesh.quaternion.copy(body.quaternion);
     this.dynamicGroup.add(mesh);
 
-    const coin = { body, mesh, inChute: isDropped, isGold };
+    const s0 = isDropped ? (y - CHUTE_BASE_Y) / Math.cos(CHUTE_TILT) : 0;
+    const coin = {
+      body,
+      mesh,
+      inChute: isDropped,
+      isGold,
+      coinMass,
+      cx: x,
+      cs: s0,
+      cvx: (Math.random() - 0.5) * 0.7,
+      cvs: -4.2 // Crisp initial drop speed down the 80° ramp!
+    };
     this.coins.push(coin);
     return coin;
   }
@@ -799,62 +803,69 @@ class CoinPusher3D {
     this.pusherBody.velocity.set(0, 0, velZ);
     this.pusherBody.position.z = targetZ;
 
-    // Silky-smooth 80° inclined plane constraint (zero per-frame allocations!)
+    // Pure 60 FPS analytical 2D physics on the 80° inclined Plinko ramp (ZERO hidden collider drag/snags!)
+    // Releases instantaneously to full 3D cannon-es rigid-body physics at the bottom exit of the chute!
     const chuteQuat = this._chuteQuat;
+    const maxX = this.deckW / 2 - COIN_RADIUS - 0.05;
+    const gRamp = 26.0 * Math.cos(CHUTE_TILT);
+
     for (const c of this.coins) {
       if (c.inChute) {
-        c.body.wakeUp();
-        const sPos = (c.body.position.y - CHUTE_BASE_Y) / Math.cos(CHUTE_TILT);
-        if (sPos <= 0) {
-          // Exited bottom of 80° chute -> restore deck damping & release into full 3D physics!
-          c.inChute = false;
-          c.body.linearDamping = 0.12;
-          c.body.velocity.z = Math.max(c.body.velocity.z, 0.9);
-          c.body.angularVelocity.set(3.2, 0, 0);
-        } else {
-          // Constrain cleanly onto the 80° ramp plane (smooth glide, zero Z-pinch!)
-          const planeZ = CHUTE_BASE_Z - sPos * Math.sin(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.cos(CHUTE_TILT);
-          c.body.position.z = planeZ;
-          c.body.velocity.z = -c.body.velocity.y * Math.tan(CHUTE_TILT);
-          c.body.quaternion.copy(chuteQuat);
-          c.body.angularVelocity.set(0, 0, c.body.angularVelocity.z * 0.85);
-          // Clamp X inside side walls with clean elastic bounce
-          const maxX = this.deckW / 2 - COIN_RADIUS - 0.05;
-          if (c.body.position.x < -maxX) { c.body.position.x = -maxX; c.body.velocity.x = Math.abs(c.body.velocity.x) * 0.55; }
-          if (c.body.position.x > maxX) { c.body.position.x = maxX; c.body.velocity.x = -Math.abs(c.body.velocity.x) * 0.55; }
+        c.cvs -= gRamp * dt;
+        c.cx += c.cvx * dt;
+        c.cs += c.cvs * dt;
 
-          // Exact analytical 2D disk-vs-pin bounce on the 80° ramp (mathematically IMPOSSIBLE to stick!)
-          for (const pin of this.chutePins) {
-            const dx = c.body.position.x - pin.x;
-            const ds = sPos - pin.s;
-            const minD = COIN_RADIUS + pin.r;
-            const dist = Math.hypot(dx, ds);
-            if (dist < minD) {
-              // If dead-center on apex, deflect cleanly sideways
-              const nx = dist < 0.02 || Math.abs(dx) < 0.03 ? (Math.random() < 0.5 ? -0.85 : 0.85) : dx / dist;
-              const ns = dist < 0.02 ? 0.52 : ds / dist;
-              const len = Math.hypot(nx, ns);
-              const unx = nx / len;
-              const uns = ns / len;
+        // Clean elastic bounce off side walls
+        if (c.cx < -maxX) { c.cx = -maxX; c.cvx = Math.abs(c.cvx) * 0.6; }
+        if (c.cx > maxX) { c.cx = maxX; c.cvx = -Math.abs(c.cvx) * 0.6; }
 
-              c.body.position.x = pin.x + unx * (minD + 0.008);
-              const newS = pin.s + uns * (minD + 0.008);
-              c.body.position.y = CHUTE_BASE_Y + newS * Math.cos(CHUTE_TILT);
+        // Exact analytical 2D disk-vs-pin bounce
+        for (const pin of this.chutePins) {
+          const dx = c.cx - pin.x;
+          const ds = c.cs - pin.s;
+          const minD = COIN_RADIUS + pin.r;
+          const dist = Math.hypot(dx, ds);
+          if (dist < minD) {
+            const nx = dist < 0.02 || Math.abs(dx) < 0.04 ? (Math.random() < 0.5 ? -0.85 : 0.85) : dx / dist;
+            const ns = dist < 0.02 ? 0.52 : ds / dist;
+            const len = Math.hypot(nx, ns);
+            const unx = nx / len;
+            const uns = ns / len;
 
-              const vs = c.body.velocity.y / Math.cos(CHUTE_TILT);
-              const vn = c.body.velocity.x * unx + vs * uns;
-              if (vn < 0) {
-                const bounce = 1.42; // Crisp metallic ping off brass peg, deflecting sideways & keeping fast fall!
-                c.body.velocity.x -= bounce * vn * unx;
-                const newVs = Math.min(-2.2, vs - bounce * vn * uns);
-                c.body.velocity.y = newVs * Math.cos(CHUTE_TILT);
-                if (Math.abs(dx) < 0.08 && ds > 0) {
-                  c.body.velocity.x += (unx >= 0 ? 1 : -1) * 1.6;
-                }
-                if (-vn > 0.8) sound.playPinPing();
-              }
+            c.cx = pin.x + unx * (minD + 0.005);
+            c.cs = pin.s + uns * (minD + 0.005);
+
+            const vn = c.cvx * unx + c.cvs * uns;
+            if (vn < 0) {
+              const bounce = 1.42;
+              c.cvx -= bounce * vn * unx;
+              c.cvs = Math.min(-1.8, c.cvs - bounce * vn * uns);
+              if (Math.abs(dx) < 0.08 && ds > 0) c.cvx += (unx >= 0 ? 1 : -1) * 1.6;
+              if (-vn > 0.8) sound.playPinPing();
             }
           }
+        }
+
+        // Write exact 80° ramp position to Three.js & Cannon body
+        const wy = CHUTE_BASE_Y + c.cs * Math.cos(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.sin(CHUTE_TILT);
+        const wz = CHUTE_BASE_Z - c.cs * Math.sin(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.cos(CHUTE_TILT);
+        c.body.position.set(c.cx, wy, wz);
+        c.body.quaternion.copy(chuteQuat);
+
+        if (c.cs <= 0) {
+          // Exited bottom of 80° chute -> switch to FULL 3D DYNAMIC RIGID BODY onto the moving pusher!
+          c.inChute = false;
+          c.body.type = CANNON.Body.DYNAMIC;
+          c.body.mass = c.coinMass;
+          c.body.updateMassProperties();
+          c.body.collisionResponse = true;
+          c.body.wakeUp();
+          c.body.velocity.set(
+            c.cvx,
+            c.cvs * Math.cos(CHUTE_TILT),
+            Math.max(1.0, -c.cvs * Math.sin(CHUTE_TILT))
+          );
+          c.body.angularVelocity.set(3.4, 0, 0);
         }
       } else {
         if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
@@ -918,35 +929,33 @@ class CoinPusher3D {
     }
 
     // Exact non-overlapping elastic disk-vs-disk collision for coins inside the slim 80° chute!
-    // Guarantees coins physically knock & push each other apart and NEVER overlap in the glass slot!
     const chuteCoins = this.coins.filter(c => c.inChute);
     const minDist = COIN_RADIUS * 2 + 0.01;
     for (let i = 0; i < chuteCoins.length; i++) {
       for (let j = i + 1; j < chuteCoins.length; j++) {
-        const a = chuteCoins[i].body;
-        const b = chuteCoins[j].body;
-        const dx = b.position.x - a.position.x;
-        const dy = (b.position.y - a.position.y) / Math.cos(CHUTE_TILT);
-        const dist = Math.hypot(dx, dy);
+        const a = chuteCoins[i];
+        const b = chuteCoins[j];
+        const dx = b.cx - a.cx;
+        const ds = b.cs - a.cs;
+        const dist = Math.hypot(dx, ds);
         if (dist > 0.0001 && dist < minDist) {
           const nx = dx / dist;
-          const ny = dy / dist;
+          const ns = ds / dist;
           const overlap = (minDist - dist) * 0.52;
-          a.position.x -= nx * overlap;
-          a.position.y -= ny * overlap * Math.cos(CHUTE_TILT);
-          b.position.x += nx * overlap;
-          b.position.y += ny * overlap * Math.cos(CHUTE_TILT);
+          a.cx -= nx * overlap;
+          a.cs -= ns * overlap;
+          b.cx += nx * overlap;
+          b.cs += ns * overlap;
 
-          // Elastic impulse transfer so coins visibly knock each other away!
-          const rvx = b.velocity.x - a.velocity.x;
-          const rvy = (b.velocity.y - a.velocity.y) / Math.cos(CHUTE_TILT);
-          const vn = rvx * nx + rvy * ny;
+          const rvx = b.cvx - a.cvx;
+          const rvs = b.cvs - a.cvs;
+          const vn = rvx * nx + rvs * ns;
           if (vn < 0) {
             const jImp = -0.72 * vn;
-            a.velocity.x -= nx * jImp;
-            a.velocity.y -= ny * jImp * Math.cos(CHUTE_TILT);
-            b.velocity.x += nx * jImp;
-            b.velocity.y += ny * jImp * Math.cos(CHUTE_TILT);
+            a.cvx -= nx * jImp;
+            a.cvs -= ns * jImp;
+            b.cvx += nx * jImp;
+            b.cvs += ns * jImp;
             if (-vn > 1.0) sound.playClink(Math.min(1, -vn / 6));
           }
         }
