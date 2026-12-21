@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=30";
-import { sound } from "./audio.js?v=30";
+import { COIN_LEVELS } from "./levels.js?v=31";
+import { sound } from "./audio.js?v=31";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -862,21 +862,24 @@ class CoinPusher3D {
           c.body.angularVelocity.set(3.4, 0, 0);
         }
       } else {
+        if (c._popTimer > 0) c._popTimer = Math.max(0, c._popTimer - dt);
+        if (c._popCooldown > 0) c._popCooldown = Math.max(0, c._popCooldown - dt);
         if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
           c.body.wakeUp();
         }
         // Physical Bottom-Layer Flat Lock:
         // Coins sitting flat on the lower deck (or upper pusher bed) stay 100% flat (angularFactor = 0,1,0)
-        // and push horizontally — ONLY unlocking pitch/roll tilt when:
+        // and push horizontally — unlocking full 3D flip/tilt when:
         //   (a) reaching a tipping edge (front lip, upper shelf drop-off, side gutters), OR
-        //   (b) squeezed against a massive >=6x heavier pile/target directly in front!
+        //   (b) squeezed against a massive >=6x heavier pile/target directly in front, OR
+        //   (c) popped/flipped out of a tight multi-coin pinch ("kẹp zíp", c._popTimer > 0)!
         const p = c.body.position;
         const pusherFrontZ = targetZ + 1.7;
         // STRICT Layer-1-only height window (0.072 lower, 0.585..0.66 upper)
         const onLowerFloor = (p.y > 0.0 && p.y < 0.072 && p.z < DECK_FRONT_Z - 0.28 && Math.abs(p.x) < this.deckW / 2 - 0.26);
         const onUpperFloor = (p.y > 0.58 && p.y < 0.66 && p.z < pusherFrontZ - 0.26 && Math.abs(p.x) < this.deckW / 2 - 0.26);
 
-        if (onLowerFloor || onUpperFloor) {
+        if ((onLowerFloor || onUpperFloor) && !(c._popTimer > 0)) {
           // Check if blocked directly ahead by a massive heavy pile (>= 6x coin mass)
           let frontLoadMass = 0;
           for (const t of this.targets) {
@@ -914,27 +917,47 @@ class CoinPusher3D {
 
     this.world.step(1 / 60, dt, 2);
 
-    // Snapshot post-Cannon positions so we know the exact position-based shove applied in steps 1-2
+    // Snapshot post-Cannon positions & reset squeeze/pinch telemetry
     for (const c of this.coins) {
       if (!c.inChute) {
         c._preX = c.body.position.x;
         c._preZ = c.body.position.z;
+        c._squeeze = 0;
+        c._pinchCount = 0;
+        c._hitPusher = false;
+        c._escX = 0;
+        c._escZ = 0;
       }
     }
 
-    // 1. Hard-clamp against Back-Stop Wall (upper shelf y > 0.54) & Moving Pusher Front Face (ALL lower coins y <= 0.54)!
+    // 1. Hard-clamp against Upper Pusher Shelf surface, Back-Stop Wall & Moving Pusher Front Face!
+    // NEVER teleport a coin sitting on the upper shelf (z < pusherFrontZ - 0.15) forward to minLowerZ!
+    const pusherFrontZ = targetZ + 1.7;
     const minUpperZ = CHUTE_BASE_Z - 0.06 + COIN_RADIUS;
-    const minLowerZ = targetZ + 1.7 + COIN_RADIUS;
+    const minLowerZ = pusherFrontZ + COIN_RADIUS;
+    const upperTopY = 0.585 + COIN_HEIGHT * 0.5;
     for (const c of this.coins) {
       if (c.inChute) continue;
       const p = c.body.position;
       if (c.body.angularFactor.x === 0 && c.body.velocity.y > 0) {
         c.body.velocity.y = 0;
       }
-      if (p.y > 0.54 && p.z < minUpperZ) {
-        p.z = minUpperZ;
-        if (c.body.velocity.z < 0) c.body.velocity.z = 0;
-      } else if (p.y > -0.05 && p.y <= 0.54 && p.z < minLowerZ) {
+      if (p.z < pusherFrontZ - 0.15) {
+        // Coin is OVER the upper pusher shelf -> keep it resting cleanly on top of the shelf & in front of back-stop wall!
+        if (p.y < upperTopY) {
+          p.y = upperTopY;
+          if (c.body.velocity.y < 0) c.body.velocity.y = 0;
+        }
+        if (p.z < minUpperZ) {
+          c._squeeze += (minUpperZ - p.z);
+          if (velZ < -0.08) c._hitPusher = true;
+          p.z = minUpperZ;
+          if (c.body.velocity.z < 0) c.body.velocity.z = 0;
+        }
+      } else if (p.y > -0.05 && p.y <= 0.56 && p.z < minLowerZ) {
+        // Coin is genuinely on the lower deck right in front of the advancing pusher face!
+        c._squeeze += (minLowerZ - p.z);
+        if (velZ > 0.08) c._hitPusher = true;
         p.z = minLowerZ;
         if (c.body.velocity.z < velZ) c.body.velocity.z = Math.max(0, velZ);
       }
@@ -946,9 +969,11 @@ class CoinPusher3D {
     const wallMaxX = this.deckW / 2 - COIN_RADIUS - 0.02;
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < deckCoins.length; i++) {
-        const a = deckCoins[i].body;
+        const ca = deckCoins[i];
+        const a = ca.body;
         for (let j = i + 1; j < deckCoins.length; j++) {
-          const b = deckCoins[j].body;
+          const cb = deckCoins[j];
+          const b = cb.body;
           if (Math.abs(a.position.y - b.position.y) > COIN_HEIGHT * 0.65) continue;
           const dx = b.position.x - a.position.x;
           const dz = b.position.z - a.position.z;
@@ -965,15 +990,66 @@ class CoinPusher3D {
             a.position.z -= nz * overlap * (invA / invSum);
             b.position.x += nx * overlap * (invB / invSum);
             b.position.z += nz * overlap * (invB / invSum);
+            if (pass === 0 && overlap > 0.008) {
+              ca._pinchCount++;
+              cb._pinchCount++;
+              ca._squeeze += overlap;
+              cb._squeeze += overlap;
+              ca._escX -= nx * overlap;
+              ca._escZ -= nz * overlap;
+              cb._escX += nx * overlap;
+              cb._escZ += nz * overlap;
+            }
           }
         }
-        // Re-enforce pusher front (all lower coins!) & side walls after separation
-        if (a.position.y <= 0.54 && a.position.z < minLowerZ) a.position.z = minLowerZ;
-        if (a.position.y > 0.54 && a.position.z < minUpperZ) a.position.z = minUpperZ;
+        // Re-enforce upper shelf / pusher front & side walls after separation (never teleport upper-corner coins!)
+        if (a.position.z < pusherFrontZ - 0.15) {
+          if (a.position.y < upperTopY) a.position.y = upperTopY;
+          if (a.position.z < minUpperZ) a.position.z = minUpperZ;
+        } else if (a.position.y <= 0.56 && a.position.z < minLowerZ) {
+          if (pass === 0 && velZ > 0.08) ca._hitPusher = true;
+          a.position.z = minLowerZ;
+        }
         if (a.position.z < 1.3) {
           if (a.position.x < -wallMaxX) a.position.x = -wallMaxX;
           if (a.position.x > wallMaxX) a.position.x = wallMaxX;
         }
+      }
+    }
+
+    // 2b. Multi-Coin Clutch Pinch ("Kẹp Zíp") Pop & 3D Flip:
+    // When a coin is tightly squeezed between 3+ coins (or pinched between the advancing pusher & a tight clutch),
+    // it snaps upward & shoots out with realistic 3D flip spin instead of staying artificially glued flat!
+    for (const c of deckCoins) {
+      if ((c._popCooldown || 0) > 0) continue;
+      const p = c.body.position;
+      if (p.y < -0.02 || p.y > 0.85) continue;
+      const goldResist = c.isGold ? 1.22 : 1.0;
+      const multiPinch = c._pinchCount >= 3 && c._squeeze > 0.068 * goldResist;
+      const pusherPinch = c._hitPusher && c._pinchCount >= 2 && c._squeeze > 0.055 * goldResist;
+      if (multiPinch || pusherPinch) {
+        c._popTimer = 0.52;
+        c._popCooldown = 0.9;
+        c.body.angularFactor.set(1, 1, 1);
+        c.body.wakeUp();
+        p.y += 0.035;
+        const popY = Math.min(4.5, 1.85 + c._squeeze * 21.0);
+        const escLen = Math.hypot(c._escX, c._escZ) || 1;
+        const ex = c._escX / escLen;
+        const ez = c._escZ / escLen;
+        const snap = Math.min(3.3, 1.05 + c._squeeze * 13.5);
+        c.body.velocity.set(
+          c.body.velocity.x + ex * snap + (Math.random() - 0.5) * 0.45,
+          Math.max(c.body.velocity.y, popY),
+          c.body.velocity.z + Math.max(0.65, ez * snap)
+        );
+        // Realistic 3D flip spin out of the pinch!
+        c.body.angularVelocity.set(
+          (6.5 + Math.random() * 5.5) * (Math.random() < 0.8 ? 1 : -1),
+          (Math.random() - 0.5) * 6.0,
+          (Math.random() - 0.5) * 9.0
+        );
+        sound.playClink(Math.min(0.85, 0.35 + c._squeeze * 3.0));
       }
     }
 
@@ -1021,10 +1097,12 @@ class CoinPusher3D {
           u._dx += moveDx;
           u._dz += moveDz;
         }
-        // Subtle kinetic velocity coupling so upper coins glide smoothly with moving lower bed
+        // Subtle kinetic velocity coupling & inertial tilt torque so upper stacks lean/tip naturally!
         const velGrip = u.isGold ? 0.14 : 0.2;
         u.body.velocity.x += (avgVx - u.body.velocity.x) * velGrip;
         u.body.velocity.z += (avgVz - u.body.velocity.z) * velGrip;
+        u.body.angularVelocity.x -= moveDz * 10.0;
+        u.body.angularVelocity.z += moveDx * 10.0;
         if (up.z < 1.3) {
           if (up.x < -wallMaxX) up.x = -wallMaxX;
           if (up.x > wallMaxX) up.x = wallMaxX;
@@ -1088,8 +1166,12 @@ class CoinPusher3D {
           b.position.z += nz * overlap * (invB / invSum);
         }
       }
-      if (a.position.y <= 0.54 && a.position.z < minLowerZ) a.position.z = minLowerZ;
-      if (a.position.y > 0.54 && a.position.z < minUpperZ) a.position.z = minUpperZ;
+      if (a.position.z < pusherFrontZ - 0.15) {
+        if (a.position.y < upperTopY) a.position.y = upperTopY;
+        if (a.position.z < minUpperZ) a.position.z = minUpperZ;
+      } else if (a.position.y <= 0.56 && a.position.z < minLowerZ) {
+        a.position.z = minLowerZ;
+      }
       if (a.position.z < 1.3) {
         if (a.position.x < -wallMaxX) a.position.x = -wallMaxX;
         if (a.position.x > wallMaxX) a.position.x = wallMaxX;
