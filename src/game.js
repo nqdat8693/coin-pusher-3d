@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=29";
-import { sound } from "./audio.js?v=29";
+import { COIN_LEVELS } from "./levels.js?v=30";
+import { sound } from "./audio.js?v=30";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -322,14 +322,15 @@ class CoinPusher3D {
     this.matTarget = new CANNON.Material("target");
 
     // Zero vertical bounce on coin-to-coin & coin-to-deck so flat coins shove cleanly horizontally!
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matCoin, { friction: 0.22, restitution: 0.0 }));
+    // Realistic metal-on-metal coin friction (0.36) transfers horizontal drag to stacked upper coins!
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matCoin, { friction: 0.36, restitution: 0.0 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matDeck, { friction: 0.22, restitution: 0.0 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matWall, { friction: 0.02, restitution: 0.15 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPusher, { friction: 0.65, restitution: 0.0 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPin, { friction: 0.0, restitution: 0.35 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matDeck, { friction: 0.38, restitution: 0.0 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matWall, { friction: 0.02, restitution: 0.1 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matCoin, { friction: 0.45, restitution: 0.0 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matCoin, { friction: 0.55, restitution: 0.0 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matPusher, { friction: 0.62, restitution: 0.0 }));
 
     const addStaticBox = (w, h, d, x, y, z, mat3, matPhys = this.matDeck, rotY = 0) => {
@@ -913,6 +914,14 @@ class CoinPusher3D {
 
     this.world.step(1 / 60, dt, 2);
 
+    // Snapshot post-Cannon positions so we know the exact position-based shove applied in steps 1-2
+    for (const c of this.coins) {
+      if (!c.inChute) {
+        c._preX = c.body.position.x;
+        c._preZ = c.body.position.z;
+      }
+    }
+
     // 1. Hard-clamp against Back-Stop Wall (upper shelf y > 0.54) & Moving Pusher Front Face (ALL lower coins y <= 0.54)!
     const minUpperZ = CHUTE_BASE_Z - 0.06 + COIN_RADIUS;
     const minLowerZ = targetZ + 1.7 + COIN_RADIUS;
@@ -965,6 +974,125 @@ class CoinPusher3D {
           if (a.position.x < -wallMaxX) a.position.x = -wallMaxX;
           if (a.position.x > wallMaxX) a.position.x = wallMaxX;
         }
+      }
+    }
+
+    // 3. Inter-Layer Static/Kinetic Friction Carry with Inertia:
+    // When lower-layer coins are shoved forward, upper-layer coins & targets resting on them
+    // are dragged along by friction — lagging realistically behind due to inertia (~58-68% carry per layer)!
+    deckCoins.sort((a, b) => a.body.position.y - b.body.position.y);
+    for (const c of deckCoins) {
+      c._dx = c.body.position.x - c._preX;
+      c._dz = c.body.position.z - c._preZ;
+    }
+    const supportReach = COIN_RADIUS * 1.85;
+    for (let i = 0; i < deckCoins.length; i++) {
+      const u = deckCoins[i];
+      const up = u.body.position;
+      if (up.y < 0.075) continue; // Base layer has no coins beneath it
+      let wSum = 0, sumDx = 0, sumDz = 0, sumVx = 0, sumVz = 0;
+      for (let j = 0; j < i; j++) {
+        const l = deckCoins[j];
+        const lp = l.body.position;
+        const dy = up.y - lp.y;
+        if (dy < COIN_HEIGHT * 0.55 || dy > COIN_HEIGHT * 1.55) continue;
+        const distXZ = Math.hypot(up.x - lp.x, up.z - lp.z);
+        if (distXZ >= supportReach) continue;
+        const w = (1 - distXZ / supportReach) * (l.isGold ? 1.15 : 1.0);
+        wSum += w;
+        sumDx += l._dx * w;
+        sumDz += l._dz * w;
+        sumVx += l.body.velocity.x * w;
+        sumVz += l.body.velocity.z * w;
+      }
+      if (wSum > 0.01) {
+        const avgDx = sumDx / wSum;
+        const avgDz = sumDz / wSum;
+        const avgVx = sumVx / wSum;
+        const avgVz = sumVz / wSum;
+        // Heavier gold coins have slightly higher inertia than lighter silver coins
+        const carry = u.isGold ? 0.58 : 0.68;
+        const moveDx = avgDx * carry;
+        const moveDz = avgDz * carry;
+        if (Math.abs(moveDx) > 0.00005 || Math.abs(moveDz) > 0.00005) {
+          u.body.wakeUp();
+          up.x += moveDx;
+          up.z += moveDz;
+          u._dx += moveDx;
+          u._dz += moveDz;
+        }
+        // Subtle kinetic velocity coupling so upper coins glide smoothly with moving lower bed
+        const velGrip = u.isGold ? 0.14 : 0.2;
+        u.body.velocity.x += (avgVx - u.body.velocity.x) * velGrip;
+        u.body.velocity.z += (avgVz - u.body.velocity.z) * velGrip;
+        if (up.z < 1.3) {
+          if (up.x < -wallMaxX) up.x = -wallMaxX;
+          if (up.x > wallMaxX) up.x = wallMaxX;
+        }
+      }
+    }
+
+    // Carry Target Prizes resting on moving coins (higher inertia -> ~52% carry)
+    for (const t of this.targets) {
+      if (t.won) continue;
+      const tp = t.body.position;
+      let wSum = 0, sumDx = 0, sumDz = 0, sumVx = 0, sumVz = 0;
+      for (const l of deckCoins) {
+        const lp = l.body.position;
+        const dy = tp.y - lp.y;
+        if (dy < 0.12 || dy > 0.62) continue;
+        const distXZ = Math.hypot(tp.x - lp.x, tp.z - lp.z);
+        if (distXZ >= 0.78) continue;
+        const w = 1 - distXZ / 0.78;
+        wSum += w;
+        sumDx += l._dx * w;
+        sumDz += l._dz * w;
+        sumVx += l.body.velocity.x * w;
+        sumVz += l.body.velocity.z * w;
+      }
+      if (wSum > 0.01) {
+        const carryT = 0.52;
+        const mdx = (sumDx / wSum) * carryT;
+        const mdz = (sumDz / wSum) * carryT;
+        if (Math.abs(mdx) > 0.00005 || Math.abs(mdz) > 0.00005) {
+          t.body.wakeUp();
+          tp.x += mdx;
+          tp.z += mdz;
+        }
+        t.body.velocity.x += ((sumVx / wSum) - t.body.velocity.x) * 0.12;
+        t.body.velocity.z += ((sumVz / wSum) - t.body.velocity.z) * 0.12;
+      }
+    }
+
+    // 4. Quick final same-layer separation pass after upper-layer carry -> keeps upper coins crisp with zero overlap!
+    for (let i = 0; i < deckCoins.length; i++) {
+      const a = deckCoins[i].body;
+      if (a.position.y < 0.075) continue;
+      for (let j = i + 1; j < deckCoins.length; j++) {
+        const b = deckCoins[j].body;
+        if (Math.abs(a.position.y - b.position.y) > COIN_HEIGHT * 0.65) continue;
+        const dx = b.position.x - a.position.x;
+        const dz = b.position.z - a.position.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 0.00001 && d2 < coinDiam * coinDiam) {
+          const d = Math.sqrt(d2);
+          const overlap = coinDiam - d;
+          const invA = a.invMass || 0.2;
+          const invB = b.invMass || 0.2;
+          const invSum = invA + invB;
+          const nx = dx / d;
+          const nz = dz / d;
+          a.position.x -= nx * overlap * (invA / invSum);
+          a.position.z -= nz * overlap * (invA / invSum);
+          b.position.x += nx * overlap * (invB / invSum);
+          b.position.z += nz * overlap * (invB / invSum);
+        }
+      }
+      if (a.position.y <= 0.54 && a.position.z < minLowerZ) a.position.z = minLowerZ;
+      if (a.position.y > 0.54 && a.position.z < minUpperZ) a.position.z = minUpperZ;
+      if (a.position.z < 1.3) {
+        if (a.position.x < -wallMaxX) a.position.x = -wallMaxX;
+        if (a.position.x > wallMaxX) a.position.x = wallMaxX;
       }
     }
 
