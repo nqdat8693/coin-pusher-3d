@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=7";
-import { sound } from "./audio.js?v=7";
+import { COIN_LEVELS } from "./levels.js?v=8";
+import { sound } from "./audio.js?v=8";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -419,21 +419,26 @@ class CoinPusher3D {
       addStaticBox(0.1, 0.2, 0.32, sx, slotTop.y, slotTop.z, neonA, null);
     });
 
-    // 4. Brass Plinko Bounce Pegs perpendicular to the 80° ramp (offset from all 5 slots so coins never balance on top!)
+    // 4. Perfectly symmetrical staggered Brass Plinko Pegs (exact pitch = 1.05 -> clear gap 0.91 vs coin 0.70!)
+    const pitch = 1.05;
+    const row4 = [-1.5 * pitch, -0.5 * pitch, 0.5 * pitch, 1.5 * pitch];
+    const row5 = [-2 * pitch, -1 * pitch, 0, 1 * pitch, 2 * pitch];
     const pinRows = cfg.structure === "dense_plinko"
       ? [
-          { s: 2.15, xs: [-1.45, -0.25, 1.15] },
-          { s: 1.40, xs: [-1.95, -0.75, 0.55, 1.85] },
-          { s: 0.65, xs: [-1.35, 0.25, 1.45] }
+          { s: 2.35, xs: row4 },
+          { s: 1.70, xs: row5 },
+          { s: 1.05, xs: row4 },
+          { s: 0.45, xs: row5 }
         ]
       : [
-          { s: 1.95, xs: [-1.35, 0.22, 1.45] },
-          { s: 1.00, xs: [-1.85, -0.62, 0.72, 1.92] }
+          { s: 2.20, xs: row4 },
+          { s: 1.40, xs: row5 },
+          { s: 0.60, xs: row4 }
         ];
 
     const pinLen = CHUTE_GAP + 0.04;
-    const pinGeo = new THREE.CylinderGeometry(0.075, 0.075, pinLen, 14);
-    const pinShape = new CANNON.Cylinder(0.075, 0.075, pinLen, 10);
+    const pinGeo = new THREE.CylinderGeometry(0.07, 0.07, pinLen, 14);
+    const pinShape = new CANNON.Cylinder(0.07, 0.07, pinLen, 10);
     const pinQuat = new CANNON.Quaternion();
     pinQuat.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
     for (const row of pinRows) {
