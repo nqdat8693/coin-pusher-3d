@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=21";
-import { sound } from "./audio.js?v=21";
+import { COIN_LEVELS } from "./levels.js?v=22";
+import { sound } from "./audio.js?v=22";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -532,10 +532,10 @@ class CoinPusher3D {
     const body = new CANNON.Body({
       mass: isGold ? 6.0 : 3.2,
       material: this.matCoin,
-      linearDamping: 0.04,
-      angularDamping: isGold ? 0.8 : 0.62,
-      sleepSpeedLimit: 0.12,
-      sleepTimeLimit: 0.55
+      linearDamping: 0.12,
+      angularDamping: isGold ? 0.85 : 0.72,
+      sleepSpeedLimit: 0.24,
+      sleepTimeLimit: 0.32
     });
     body.addShape(this._coinShape);
     body.position.set(x, y, z);
@@ -866,8 +866,9 @@ class CoinPusher3D {
         //   (b) squeezed against a massive >=6x heavier pile/target directly in front!
         const p = c.body.position;
         const pusherFrontZ = targetZ + 1.7;
-        const onLowerFloor = (p.y > -0.02 && p.y < 0.13 && p.z < DECK_FRONT_Z - 0.28 && Math.abs(p.x) < this.deckW / 2 - 0.26);
-        const onUpperFloor = (p.y > 0.54 && p.y < 0.67 && p.z < pusherFrontZ - 0.26 && Math.abs(p.x) < this.deckW / 2 - 0.26);
+        // STRICT Layer-1-only height window (0.072 < Layer 2 at 0.127) -> NEVER grabs Layer 2 coins!
+        const onLowerFloor = (p.y > 0.0 && p.y < 0.072 && p.z < DECK_FRONT_Z - 0.28 && Math.abs(p.x) < this.deckW / 2 - 0.26);
+        const onUpperFloor = (p.y > 0.56 && p.y < 0.635 && p.z < pusherFrontZ - 0.26 && Math.abs(p.x) < this.deckW / 2 - 0.26);
 
         if (onLowerFloor || onUpperFloor) {
           // Check if blocked directly ahead by a massive heavy pile (>= 6x coin mass)
@@ -907,20 +908,11 @@ class CoinPusher3D {
 
     this.world.step(1 / 60, dt, 2);
 
-    // Post-step flat-floor anti-lift clamp: bottom-layer coins on the flat floor cannot be lifted
-    // upward by rim-to-rim solver jitter when pushing 2-5 coins ahead!
-    const postPusherFrontZ = targetZ + 1.7;
+    // Zero teleporting! Only kill tiny upward velocity on strict Layer-1 coins so they stay calm & jitter-free.
     for (const c of this.coins) {
       if (c.inChute) continue;
-      const p = c.body.position;
-      if (c.body.angularFactor.x === 0) {
-        if (p.y > -0.02 && p.y < 0.12 && p.z < DECK_FRONT_Z - 0.28 && Math.abs(p.x) < this.deckW / 2 - 0.26) {
-          p.y = Math.min(p.y, 0.045);
-          if (c.body.velocity.y > 0) c.body.velocity.y = 0;
-        } else if (p.y > 0.54 && p.y < 0.66 && p.z < postPusherFrontZ - 0.26 && Math.abs(p.x) < this.deckW / 2 - 0.26) {
-          p.y = Math.min(p.y, 0.605);
-          if (c.body.velocity.y > 0) c.body.velocity.y = 0;
-        }
+      if (c.body.angularFactor.x === 0 && c.body.velocity.y > 0) {
+        c.body.velocity.y = 0;
       }
     }
 
