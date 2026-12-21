@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=22";
-import { sound } from "./audio.js?v=22";
+import { COIN_LEVELS } from "./levels.js?v=23";
+import { sound } from "./audio.js?v=23";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -532,7 +532,7 @@ class CoinPusher3D {
     const body = new CANNON.Body({
       mass: isGold ? 6.0 : 3.2,
       material: this.matCoin,
-      linearDamping: 0.12,
+      linearDamping: isDropped ? 0.0 : 0.12,
       angularDamping: isGold ? 0.85 : 0.72,
       sleepSpeedLimit: 0.24,
       sleepTimeLimit: 0.32
@@ -541,12 +541,12 @@ class CoinPusher3D {
     body.position.set(x, y, z);
 
     if (isDropped) {
-      // Align coin flat onto the 80° inclined plane with crisp initial drop speed!
+      // Instant snappy drop right into the visible 80° chute!
       body.quaternion.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
       body.velocity.set(
-        (Math.random() - 0.5) * 0.55,
-        -5.2 * Math.cos(CHUTE_TILT),
-        5.2 * Math.sin(CHUTE_TILT)
+        (Math.random() - 0.5) * 0.6,
+        -7.2 * Math.cos(CHUTE_TILT),
+        7.2 * Math.sin(CHUTE_TILT)
       );
       body.addEventListener("collide", e => {
         const impact = Math.abs(e.contact.getImpactVelocityAlongNormal());
@@ -657,8 +657,8 @@ class CoinPusher3D {
     s.settleTimer = 0;
     sound.playInsert();
 
-    // Spawn coin flat inside the 80° inclined glass gap right below the chosen slot!
-    const sSpawn = 2.68;
+    // Spawn coin visibly right at the top of the 80° chute so you see it drop IMMEDIATELY on tap!
+    const sSpawn = 2.38;
     const sy = CHUTE_BASE_Y + sSpawn * Math.cos(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.sin(CHUTE_TILT);
     const sz = CHUTE_BASE_Z - sSpawn * Math.sin(CHUTE_TILT) + (CHUTE_GAP * 0.5) * Math.cos(CHUTE_TILT);
     this._spawnCoin(sx + (Math.random() - 0.5) * 0.06, sy, sz, true, true);
@@ -806,9 +806,10 @@ class CoinPusher3D {
         c.body.wakeUp();
         const sPos = (c.body.position.y - CHUTE_BASE_Y) / Math.cos(CHUTE_TILT);
         if (sPos <= 0) {
-          // Exited bottom of 80° chute -> release into full 3D physics with gentle forward tip so it lays flat on the pusher!
+          // Exited bottom of 80° chute -> restore deck damping & release into full 3D physics!
           c.inChute = false;
-          c.body.velocity.z = Math.max(c.body.velocity.z, 0.85);
+          c.body.linearDamping = 0.12;
+          c.body.velocity.z = Math.max(c.body.velocity.z, 0.9);
           c.body.angularVelocity.set(3.2, 0, 0);
         } else {
           // Constrain cleanly onto the 80° ramp plane (smooth glide, zero Z-pinch!)
@@ -843,12 +844,12 @@ class CoinPusher3D {
               const vs = c.body.velocity.y / Math.cos(CHUTE_TILT);
               const vn = c.body.velocity.x * unx + vs * uns;
               if (vn < 0) {
-                const bounce = 1.48; // Crisp metallic ping off brass peg!
+                const bounce = 1.42; // Crisp metallic ping off brass peg, deflecting sideways & keeping fast fall!
                 c.body.velocity.x -= bounce * vn * unx;
-                const newVs = vs - bounce * vn * uns;
+                const newVs = Math.min(-2.2, vs - bounce * vn * uns);
                 c.body.velocity.y = newVs * Math.cos(CHUTE_TILT);
-                if (Math.abs(dx) < 0.05 && ds > 0) {
-                  c.body.velocity.x += (unx >= 0 ? 1 : -1) * 1.1;
+                if (Math.abs(dx) < 0.08 && ds > 0) {
+                  c.body.velocity.x += (unx >= 0 ? 1 : -1) * 1.6;
                 }
                 if (-vn > 0.8) sound.playPinPing();
               }
