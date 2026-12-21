@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=24";
-import { sound } from "./audio.js?v=24";
+import { COIN_LEVELS } from "./levels.js?v=25";
+import { sound } from "./audio.js?v=25";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -422,21 +422,20 @@ class CoinPusher3D {
     });
 
     // 4. Perfectly symmetrical staggered Brass Plinko Pegs:
-    // Every pin-to-pin gap (0.96) AND outermost pin-to-wall gap (>= 0.88) is STRICTLY wider than coin diameter (0.70)!
-    const pitch = 1.10;
+    // Horizontal gap (0.96), wall gap (>= 0.92), AND diagonal row-to-row gap (>= 0.93) are ALL strictly > coin diameter (0.70)!
+    const pitch = 1.12;
     const row3 = [-pitch, 0, pitch];
     const row4 = [-1.5 * pitch, -0.5 * pitch, 0.5 * pitch, 1.5 * pitch];
     const pinRows = cfg.structure === "dense_plinko"
       ? [
-          { s: 2.35, xs: row4 },
-          { s: 1.70, xs: row3 },
-          { s: 1.05, xs: row4 },
-          { s: 0.45, xs: row3 }
+          { s: 2.38, xs: row4 },
+          { s: 1.46, xs: row3 },
+          { s: 0.54, xs: row4 }
         ]
       : [
-          { s: 2.20, xs: row4 },
-          { s: 1.40, xs: row3 },
-          { s: 0.60, xs: row4 }
+          { s: 2.24, xs: row4 },
+          { s: 1.32, xs: row3 },
+          { s: 0.40, xs: row4 }
         ];
 
     const pinLen = CHUTE_GAP + 0.04;
