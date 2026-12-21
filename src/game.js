@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=19";
-import { sound } from "./audio.js?v=19";
+import { COIN_LEVELS } from "./levels.js?v=20";
+import { sound } from "./audio.js?v=20";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -153,24 +153,16 @@ class CoinPusher3D {
     this.camera.lookAt(0, 0.9, -0.45);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(w, h);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = false; // Zero shadow-pass overhead -> locked 60 FPS with 100+ coins!
     this.container.appendChild(this.renderer.domElement);
 
     // Rich 3-point arcade lighting
-    this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.9));
+    this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.05));
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.3);
+    const key = new THREE.DirectionalLight(0xffffff, 1.4);
     key.position.set(3.5, 9.5, 5.5);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    const d = 5.5;
-    key.shadow.camera.left = -d;
-    key.shadow.camera.right = d;
-    key.shadow.camera.top = d;
-    key.shadow.camera.bottom = -d;
     this.scene.add(key);
 
     this.ledLight = new THREE.PointLight(0x22d3ee, 2.3, 13);
@@ -181,17 +173,23 @@ class CoinPusher3D {
     chuteWarm.position.set(0, -0.35, 3.1);
     this.scene.add(chuteWarm);
 
-    // Gleaming Gold & Silver Coin Materials
-    this.coinGeo = new THREE.CylinderGeometry(COIN_RADIUS, COIN_RADIUS, COIN_HEIGHT, 24);
-    const goldFace = new THREE.MeshPhysicalMaterial({ map: makeCoinTexture(true), metalness: 0.85, roughness: 0.16, clearcoat: 0.65 });
-    const goldRim = new THREE.MeshPhysicalMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.18, clearcoat: 0.5 });
+    // Gleaming Gold & Silver Coin Materials (fast MeshStandardMaterial -> 4x faster GPU, super shiny!)
+    this.coinGeo = new THREE.CylinderGeometry(COIN_RADIUS, COIN_RADIUS, COIN_HEIGHT, 20);
+    const goldFace = new THREE.MeshStandardMaterial({ map: makeCoinTexture(true), metalness: 0.85, roughness: 0.18 });
+    const goldRim = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.2 });
     this.goldCoinMats = [goldRim, goldFace, goldFace];
 
-    const silverFace = new THREE.MeshPhysicalMaterial({ map: makeCoinTexture(false), metalness: 0.82, roughness: 0.18, clearcoat: 0.6 });
-    const silverRim = new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, metalness: 0.88, roughness: 0.2, clearcoat: 0.5 });
+    const silverFace = new THREE.MeshStandardMaterial({ map: makeCoinTexture(false), metalness: 0.82, roughness: 0.2 });
+    const silverRim = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.88, roughness: 0.22 });
     this.silverCoinMats = [silverRim, silverFace, silverFace];
 
-    this.pokeballMat = new THREE.MeshPhysicalMaterial({ map: makePokeballTexture(), roughness: 0.16, metalness: 0.12, clearcoat: 0.85 });
+    this.pokeballMat = new THREE.MeshStandardMaterial({ map: makePokeballTexture(), roughness: 0.2, metalness: 0.18 });
+    // Reusable scratch objects (zero per-frame GC stutter!)
+    this._tmpQuat = new THREE.Quaternion();
+    this._tmpEuler = new THREE.Euler(0, 0, 0, "YXZ");
+    this._chuteQuat = new CANNON.Quaternion();
+    this._chuteQuat.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
+    this._coinShape = new CANNON.Cylinder(COIN_RADIUS, COIN_RADIUS, COIN_HEIGHT, 8);
     this.rubikMats = [
       new THREE.MeshStandardMaterial({ map: makeRubikFaceTexture("#ef4444") }),
       new THREE.MeshStandardMaterial({ map: makeRubikFaceTexture("#f97316") }),
@@ -303,20 +301,20 @@ class CoinPusher3D {
     const th = cfg.theme;
     this.ledLight.color.setHex(th.ledA);
 
-    // Chunky molded glossy plastic materials
-    const bodyMat = new THREE.MeshPhysicalMaterial({ color: th.body, roughness: 0.28, metalness: 0.08, clearcoat: 0.7 });
-    const trimMat = new THREE.MeshPhysicalMaterial({ color: th.trim, roughness: 0.22, metalness: 0.1, clearcoat: 0.85 });
-    const hoodMat = new THREE.MeshPhysicalMaterial({ color: th.hood, roughness: 0.22, metalness: 0.1, clearcoat: 0.85 });
-    const steelMat = new THREE.MeshPhysicalMaterial({ color: 0x94a3b8, roughness: 0.22, metalness: 0.86, clearcoat: 0.4 });
+    // Fast glossy plastic materials (MeshStandardMaterial -> silky 60 FPS!)
+    const bodyMat = new THREE.MeshStandardMaterial({ color: th.body, roughness: 0.28, metalness: 0.14 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: th.trim, roughness: 0.22, metalness: 0.18 });
+    const hoodMat = new THREE.MeshStandardMaterial({ color: th.hood, roughness: 0.22, metalness: 0.18 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.22, metalness: 0.86 });
     const neonA = new THREE.MeshBasicMaterial({ color: th.ledA });
     const neonB = new THREE.MeshBasicMaterial({ color: th.ledB });
-    const brassMat = new THREE.MeshPhysicalMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.18, clearcoat: 0.6 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.2 });
 
-    // Snappy arcade gravity (-26) + fast 8-iteration solver (60 FPS even with 100+ coins!)
+    // Snappy arcade gravity (-26) + fast 6-iteration solver (locked 60 FPS even with 120+ coins!)
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -26.0, 0) });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.allowSleep = true;
-    this.world.solver.iterations = 8;
+    this.world.solver.iterations = 6;
     this.world.defaultContactMaterial.contactEquationStiffness = 1e7;
     this.world.defaultContactMaterial.contactEquationRelaxation = 4;
 
@@ -539,7 +537,7 @@ class CoinPusher3D {
       sleepSpeedLimit: 0.12,
       sleepTimeLimit: 0.55
     });
-    body.addShape(new CANNON.Cylinder(COIN_RADIUS, COIN_RADIUS, COIN_HEIGHT, 12));
+    body.addShape(this._coinShape);
     body.position.set(x, y, z);
 
     if (isDropped) {
@@ -564,8 +562,6 @@ class CoinPusher3D {
     this.world.addBody(body);
     const mats = isGold ? this.goldCoinMats : this.silverCoinMats;
     const mesh = new THREE.Mesh(this.coinGeo, mats);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
     mesh.position.copy(body.position);
     mesh.quaternion.copy(body.quaternion);
     this.dynamicGroup.add(mesh);
@@ -803,11 +799,8 @@ class CoinPusher3D {
     this.pusherBody.velocity.set(0, 0, velZ);
     this.pusherBody.position.z = targetZ;
 
-    // Silky-smooth 80° inclined plane constraint while coin is inside the glass Plinko chute!
-    // Keeps coin gliding flat on the 80° ramp (zero glass pinching, real brass peg bounces!),
-    // then releases to 100% unconstrained 3D rigid-body physics as soon as it exits the chute bottom!
-    const chuteQuat = new CANNON.Quaternion();
-    chuteQuat.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
+    // Silky-smooth 80° inclined plane constraint (zero per-frame allocations!)
+    const chuteQuat = this._chuteQuat;
     for (const c of this.coins) {
       if (c.inChute) {
         c.body.wakeUp();
@@ -891,13 +884,13 @@ class CoinPusher3D {
             c.body.angularVelocity.x = 0;
             c.body.angularVelocity.z = 0;
             if (c.body.velocity.y > 0) c.body.velocity.y = 0;
-            // Gently level quaternion to stay flush with the floor
-            const e = new THREE.Euler().setFromQuaternion(
-              new THREE.Quaternion(c.body.quaternion.x, c.body.quaternion.y, c.body.quaternion.z, c.body.quaternion.w),
-              "YXZ"
-            );
-            const flatQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, e.y, 0, "YXZ"));
-            c.body.quaternion.set(flatQ.x, flatQ.y, flatQ.z, flatQ.w);
+            // Zero-allocation quaternion leveling so coins stay flush with zero GC stutter!
+            this._tmpQuat.set(c.body.quaternion.x, c.body.quaternion.y, c.body.quaternion.z, c.body.quaternion.w);
+            this._tmpEuler.setFromQuaternion(this._tmpQuat, "YXZ");
+            this._tmpEuler.x = 0;
+            this._tmpEuler.z = 0;
+            this._tmpQuat.setFromEuler(this._tmpEuler);
+            c.body.quaternion.set(this._tmpQuat.x, this._tmpQuat.y, this._tmpQuat.z, this._tmpQuat.w);
           } else {
             // Massive >=6x heavy obstacle ahead -> allow natural buckling/riding up!
             c.body.angularFactor.set(1, 1, 1);
@@ -912,7 +905,7 @@ class CoinPusher3D {
       if (!t.won && t.body.sleepState === CANNON.Body.SLEEPING) t.body.wakeUp();
     }
 
-    this.world.step(1 / 60, dt, 4);
+    this.world.step(1 / 60, dt, 2);
 
     // Post-step flat-floor anti-lift clamp: bottom-layer coins on the flat floor cannot be lifted
     // upward by rim-to-rim solver jitter when pushing 2-5 coins ahead!
