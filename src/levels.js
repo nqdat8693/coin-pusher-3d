@@ -4,7 +4,7 @@ export const COIN_LEVELS = [
   {
     level: 1,
     name: "Classic Neon 365",
-    coins: 28,
+    coins: 100,
     pusherSpeed: 1.6,
     pusherAmp: 0.72,
     deckWidth: 5.2,
@@ -18,7 +18,7 @@ export const COIN_LEVELS = [
   {
     level: 2,
     name: "Tháp Xu Đôi (Angry Birds)",
-    coins: 30,
+    coins: 100,
     pusherSpeed: 1.7,
     pusherAmp: 0.74,
     deckWidth: 5.2,
@@ -35,7 +35,7 @@ export const COIN_LEVELS = [
   {
     level: 3,
     name: "Rừng Đinh Plinko",
-    coins: 30,
+    coins: 100,
     pusherSpeed: 1.75,
     pusherAmp: 0.74,
     deckWidth: 5.2,
@@ -49,7 +49,7 @@ export const COIN_LEVELS = [
   {
     level: 4,
     name: "Phễu Ép Trung Tâm",
-    coins: 32,
+    coins: 100,
     pusherSpeed: 1.8,
     pusherAmp: 0.76,
     deckWidth: 5.2,
@@ -66,7 +66,7 @@ export const COIN_LEVELS = [
   {
     level: 5,
     name: "Tháp Xu Ba & Gacha Đôi",
-    coins: 34,
+    coins: 100,
     pusherSpeed: 2.0,
     pusherAmp: 0.78,
     deckWidth: 5.4,
@@ -87,7 +87,7 @@ export const COIN_LEVELS = [
   {
     level: 6,
     name: "Trụ Chia Đôi Làn Xu",
-    coins: 34,
+    coins: 100,
     pusherSpeed: 1.85,
     pusherAmp: 0.76,
     deckWidth: 5.4,
@@ -107,7 +107,7 @@ export const COIN_LEVELS = [
   {
     level: 7,
     name: "Cầu Hẹp Rãnh Sâu",
-    coins: 34,
+    coins: 100,
     pusherSpeed: 1.9,
     pusherAmp: 0.78,
     deckWidth: 4.3,
@@ -121,7 +121,7 @@ export const COIN_LEVELS = [
   {
     level: 8,
     name: "Thác Xu Khổng Lồ",
-    coins: 36,
+    coins: 100,
     pusherSpeed: 1.95,
     pusherAmp: 0.8,
     deckWidth: 5.6,
@@ -143,7 +143,7 @@ export const COIN_LEVELS = [
   {
     level: 9,
     name: "Máy Đẩy Xu Pinball",
-    coins: 36,
+    coins: 100,
     pusherSpeed: 2.0,
     pusherAmp: 0.78,
     deckWidth: 5.4,
@@ -160,7 +160,7 @@ export const COIN_LEVELS = [
   {
     level: 10,
     name: "JACKPOT 365 FINALE",
-    coins: 42,
+    coins: 100,
     pusherSpeed: 2.1,
     pusherAmp: 0.82,
     deckWidth: 5.6,
