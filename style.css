@@ -281,14 +281,70 @@ html, body {
   color: #facc15;
 }
 
-.btn-primary {
+.btn-primary, .btn-secondary {
   width: 100%;
   border: none;
   border-radius: 14px;
-  padding: 13px;
+  padding: 12px;
   font-size: 14px;
   font-weight: 900;
+  cursor: pointer;
+}
+
+.btn-primary {
   background: linear-gradient(135deg, #22d3ee, #0284c7);
   color: #04101d;
+}
+
+.btn-secondary {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wide-card {
+  max-width: 400px;
+}
+
+.level-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 55vh;
+  overflow-y: auto;
+  margin: 12px 0 14px;
+  text-align: left;
+}
+
+.level-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  padding: 9px 12px;
+  color: #fff;
   cursor: pointer;
+}
+
+.level-item.active {
+  border-color: #22d3ee;
+  background: rgba(34, 211, 238, 0.16);
+}
+
+.level-item .li-title {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.level-item .li-sub {
+  font-size: 11px;
+  color: #94a3b8;
 }

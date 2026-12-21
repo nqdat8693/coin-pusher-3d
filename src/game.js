@@ -1,22 +1,20 @@
-// Coin Pusher 365 — True 3D Rigid-Body Physics Prototype (Three.js + cannon-es)
+// Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
+import { COIN_LEVELS } from "./levels.js";
 import { sound } from "./audio.js";
 
-const COIN_RADIUS = 0.36;
+const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
-const DECK_WIDTH = 5.2;
 const DECK_FRONT_Z = 2.35;
 const DECK_BACK_Z = -2.85;
-const SLOT_XS = [-1.8, -0.9, 0, 0.9, 1.8];
+const STORAGE_CLEARED = "coin_pusher_365_cleared_v1";
 
 function makeCoinTexture(isGold = false) {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext("2d");
-
-  // Glossy metallic sunburst radial gradient
   const g = ctx.createRadialGradient(96, 86, 14, 128, 128, 124);
   if (isGold) {
     g.addColorStop(0, "#fffbeb");
@@ -34,7 +32,6 @@ function makeCoinTexture(isGold = false) {
   ctx.arc(128, 128, 124, 0, Math.PI * 2);
   ctx.fill();
 
-  // Milled coin edge notches
   ctx.strokeStyle = isGold ? "#fef08a" : "#ffffff";
   ctx.lineWidth = 4;
   ctx.setLineDash([8, 6]);
@@ -43,14 +40,12 @@ function makeCoinTexture(isGold = false) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Embossed inner ring
   ctx.strokeStyle = isGold ? "#92400e" : "#334155";
   ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.arc(128, 128, 96, 0, Math.PI * 2);
   ctx.stroke();
 
-  // Star emblem + "365"
   ctx.fillStyle = isGold ? "#78350f" : "#1e293b";
   ctx.font = "900 76px sans-serif";
   ctx.textAlign = "center";
@@ -73,8 +68,6 @@ function makePokeballTexture() {
   ctx.fillRect(0, 58, 256, 12);
   ctx.fillStyle = "#f8fafc";
   ctx.fillRect(0, 70, 256, 58);
-
-  // Center button
   ctx.fillStyle = "#0f172a";
   ctx.beginPath();
   ctx.arc(128, 64, 18, 0, Math.PI * 2);
@@ -83,7 +76,24 @@ function makePokeballTexture() {
   ctx.beginPath();
   ctx.arc(128, 64, 11, 0, Math.PI * 2);
   ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
+function makeRubikFaceTexture(bgHex) {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = bgHex;
+  for (let r = 0; r < 3; r++) {
+    for (let col = 0; col < 3; col++) {
+      ctx.fillRect(8 + col * 39, 8 + r * 39, 34, 34);
+    }
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -93,25 +103,36 @@ class CoinPusher3D {
   constructor() {
     this.container = document.getElementById("viewport-3d");
     this.ui = {
+      levelBadge: document.getElementById("hud-level-badge"),
+      levelName: document.getElementById("hud-level-name"),
       coins: document.getElementById("hud-coins"),
       target: document.getElementById("hud-target"),
       payout: document.getElementById("hud-payout"),
       toast: document.getElementById("toast"),
+      slotsHint: document.querySelector(".slots-hint"),
+      modalLevels: document.getElementById("modal-levels"),
+      levelList: document.getElementById("level-list"),
       modalResult: document.getElementById("modal-result"),
       resBadge: document.getElementById("res-badge"),
       resTitle: document.getElementById("res-title"),
       resDesc: document.getElementById("res-desc"),
       resCoins: document.getElementById("res-coins"),
       resPayout: document.getElementById("res-payout"),
+      btnLevels: document.getElementById("btn-levels"),
+      btnCloseLevels: document.getElementById("btn-close-levels"),
       btnRestart: document.getElementById("btn-restart"),
       btnMute: document.getElementById("btn-mute"),
+      btnNextLevel: document.getElementById("btn-next-level"),
       btnPlayAgain: document.getElementById("btn-play-again"),
       slotBtns: [...document.querySelectorAll(".slot-btn")]
     };
 
+    this.cleared = new Set(JSON.parse(localStorage.getItem(STORAGE_CLEARED) || "[]"));
+    this.levelIdx = 0;
+
     this._initThree();
     this._bindEvents();
-    this.resetLevel();
+    this.loadLevel(0);
 
     this._lastTs = performance.now();
     requestAnimationFrame(ts => this._loop(ts));
@@ -123,9 +144,9 @@ class CoinPusher3D {
 
     const w = this.container.clientWidth || 400;
     const h = this.container.clientHeight || 620;
-    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 60);
-    this.camera.position.set(0, 6.9, 6.7);
-    this.camera.lookAt(0, 0.65, -0.35);
+    this.camera = new THREE.PerspectiveCamera(44, w / h, 0.1, 60);
+    this.camera.position.set(0, 6.7, 6.85);
+    this.camera.lookAt(0, 0.9, -0.45);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -134,278 +155,351 @@ class CoinPusher3D {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.container.appendChild(this.renderer.domElement);
 
-    // Coin Pusher 365 Arcade Lighting: cool cyan interior LEDs + warm amber chute glow!
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.85);
-    this.scene.add(hemi);
+    // Rich 3-point arcade lighting
+    this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.9));
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.25);
-    key.position.set(3.5, 9, 5.5);
+    const key = new THREE.DirectionalLight(0xffffff, 1.3);
+    key.position.set(3.5, 9.5, 5.5);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.near = 1;
-    key.shadow.camera.far = 22;
-    const d = 5;
+    const d = 5.5;
     key.shadow.camera.left = -d;
     key.shadow.camera.right = d;
     key.shadow.camera.top = d;
     key.shadow.camera.bottom = -d;
     this.scene.add(key);
 
-    const cyanLed = new THREE.PointLight(0x22d3ee, 2.2, 12);
-    cyanLed.position.set(0, 3.8, -1.6);
-    this.scene.add(cyanLed);
+    this.ledLight = new THREE.PointLight(0x22d3ee, 2.3, 13);
+    this.ledLight.position.set(0, 3.8, -1.5);
+    this.scene.add(this.ledLight);
 
-    const chuteWarm = new THREE.PointLight(0xfbbf24, 1.5, 8);
-    chuteWarm.position.set(0, -0.4, 3.0);
+    const chuteWarm = new THREE.PointLight(0xfbbf24, 1.6, 8);
+    chuteWarm.position.set(0, -0.35, 3.1);
     this.scene.add(chuteWarm);
 
-    // Shared geometries & high-gloss coin materials (Gleaming Gold & Silver Arcade Tokens!)
+    // Gleaming Gold & Silver Coin Materials
     this.coinGeo = new THREE.CylinderGeometry(COIN_RADIUS, COIN_RADIUS, COIN_HEIGHT, 24);
-    const goldTex = makeCoinTexture(true);
-    const silverTex = makeCoinTexture(false);
-    const goldFace = new THREE.MeshPhysicalMaterial({ map: goldTex, metalness: 0.85, roughness: 0.16, clearcoat: 0.65 });
+    const goldFace = new THREE.MeshPhysicalMaterial({ map: makeCoinTexture(true), metalness: 0.85, roughness: 0.16, clearcoat: 0.65 });
     const goldRim = new THREE.MeshPhysicalMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.18, clearcoat: 0.5 });
     this.goldCoinMats = [goldRim, goldFace, goldFace];
 
-    const silverFace = new THREE.MeshPhysicalMaterial({ map: silverTex, metalness: 0.82, roughness: 0.18, clearcoat: 0.6 });
+    const silverFace = new THREE.MeshPhysicalMaterial({ map: makeCoinTexture(false), metalness: 0.82, roughness: 0.18, clearcoat: 0.6 });
     const silverRim = new THREE.MeshPhysicalMaterial({ color: 0xe2e8f0, metalness: 0.88, roughness: 0.2, clearcoat: 0.5 });
-    this.coinMats = [silverRim, silverFace, silverFace];
+    this.silverCoinMats = [silverRim, silverFace, silverFace];
 
-    this.pokeballGeo = new THREE.SphereGeometry(0.46, 28, 28);
-    this.pokeballMat = new THREE.MeshPhysicalMaterial({
-      map: makePokeballTexture(),
-      roughness: 0.18,
-      metalness: 0.12,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.1
-    });
+    this.pokeballMat = new THREE.MeshPhysicalMaterial({ map: makePokeballTexture(), roughness: 0.16, metalness: 0.12, clearcoat: 0.85 });
+    this.rubikMats = [
+      new THREE.MeshStandardMaterial({ map: makeRubikFaceTexture("#ef4444") }),
+      new THREE.MeshStandardMaterial({ map: makeRubikFaceTexture("#f97316") }),
+      new THREE.MeshStandardMaterial({ map: makeRubikFaceTexture("#f8fafc") }),
+      new THREE.MeshStandardMaterial({ map: makeRubikFaceTexture("#facc15") }),
+      new THREE.MeshStandardMaterial({ map: makeRubikFaceTexture("#22c55e") }),
+      new THREE.MeshStandardMaterial({ map: makeRubikFaceTexture("#3b82f6") })
+    ];
 
+    this.cabinetGroup = new THREE.Group();
     this.dynamicGroup = new THREE.Group();
-    this.scene.add(this.dynamicGroup);
-
-    this._buildStaticCabinetVisuals();
+    this.scene.add(this.cabinetGroup, this.dynamicGroup);
   }
 
-  _buildStaticCabinetVisuals() {
-    // Chunky molded-plastic 3D arcade cabinet materials (clearcoat glossy ABS plastic!)
-    const blackPlastic = new THREE.MeshPhysicalMaterial({ color: 0x111827, roughness: 0.28, metalness: 0.08, clearcoat: 0.7, clearcoatRoughness: 0.2 });
-    const bluePlastic = new THREE.MeshPhysicalMaterial({ color: 0x0284c7, roughness: 0.24, metalness: 0.1, clearcoat: 0.85 });
-    const redPlastic = new THREE.MeshPhysicalMaterial({ color: 0xe11d48, roughness: 0.24, metalness: 0.1, clearcoat: 0.85 });
-    const steelMat = new THREE.MeshPhysicalMaterial({ color: 0x94a3b8, roughness: 0.22, metalness: 0.85, clearcoat: 0.4 });
-    const neonCyan = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-    const neonRed = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+  _clearGroup(grp) {
+    while (grp.children.length) grp.remove(grp.children[0]);
+  }
+
+  loadLevel(idx) {
+    this.levelIdx = Math.max(0, Math.min(COIN_LEVELS.length - 1, idx));
+    const cfg = COIN_LEVELS[this.levelIdx];
+    this.cfg = cfg;
+    this.deckW = cfg.deckWidth;
+    const span = this.deckW * 0.36;
+    this.slotXs = [-span, -span * 0.5, 0, span * 0.5, span];
+
+    this._clearGroup(this.cabinetGroup);
+    this._clearGroup(this.dynamicGroup);
+    this.coins = [];
+    this.targets = [];
+
+    this._buildCabinetAndPhysics(cfg);
+
+    this.state = {
+      coinsLeft: cfg.coins,
+      payoutCoins: 0,
+      status: "playing",
+      time: 0,
+      settleTimer: 0,
+      toastTimer: 0,
+      dropCooldown: 0
+    };
+
+    // Populate lush multi-layer coin bed!
+    const cols = Math.floor((this.deckW - 0.8) / 0.78);
+    for (let layer = 0; layer < cfg.coinLayers; layer++) {
+      const rows = layer === 0 ? 4 : 3;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = -((cols - 1) * 0.78) / 2 + c * 0.78 + (r % 2 ? 0.14 : -0.1) + (Math.random() - 0.5) * 0.08;
+          const z = -0.35 + r * 0.74 + (layer * 0.12) + (Math.random() - 0.5) * 0.06;
+          // Skip coins directly inside center pillar / bumper obstacles
+          if (this._isBlockedObstacle(x, z, cfg.structure)) continue;
+          this._spawnCoin(x, 0.06 + layer * 0.11, z, false);
+        }
+      }
+    }
+
+    // Upper pusher shelf starter coins
+    const upperCols = Math.max(4, cols - 1);
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < upperCols; c++) {
+        const x = -((upperCols - 1) * 0.8) / 2 + c * 0.8 + (Math.random() - 0.5) * 0.08;
+        this._spawnCoin(x, 0.64, -1.95 + r * 0.72, false);
+      }
+    }
+
+    // Build TALL WOBBLY COIN TOWERS (Angry Birds Coin Pusher style!)
+    for (const tw of cfg.towers) {
+      for (let k = 0; k < tw.count; k++) {
+        const jx = (Math.random() - 0.5) * 0.025;
+        const jz = (Math.random() - 0.5) * 0.025;
+        this._spawnCoin(tw.x + jx, 0.24 + k * (COIN_HEIGHT + 0.015), tw.z + jz, false, k === tw.count - 1);
+      }
+    }
+
+    // Spawn Stable Target Prize(s)
+    for (const tDef of cfg.targets) {
+      this._spawnTarget(tDef);
+    }
+
+    // Settle physics gently so coins & towers start neatly balanced (no premature drop!)
+    for (let i = 0; i < 24; i++) this.world.step(1 / 60);
+    this._syncMeshes();
+
+    this.ui.levelBadge.textContent = `LEVEL ${cfg.level}/10 • REAL 3D PHYSICS`;
+    this.ui.levelName.textContent = cfg.name;
+    this.ui.slotsHint.innerHTML = cfg.tip;
+    this.ui.modalLevels.classList.add("hidden");
+    this.ui.modalResult.classList.add("hidden");
+    this._updateHud();
+    this._showToast(`🎮 Level ${cfg.level}: ${cfg.name}`);
+  }
+
+  _isBlockedObstacle(x, z, structure) {
+    if (structure === "center_pillar" && Math.hypot(x, z - 0.65) < 0.75) return true;
+    if (structure === "bumpers") {
+      const bpos = [[-1.15, 0.95], [1.15, 0.95], [0, 1.55]];
+      for (const [bx, bz] of bpos) {
+        if (Math.hypot(x - bx, z - bz) < 0.58) return true;
+      }
+    }
+    return false;
+  }
+
+  _buildCabinetAndPhysics(cfg) {
+    const W = this.deckW;
+    const th = cfg.theme;
+    this.ledLight.color.setHex(th.ledA);
+
+    // Chunky molded glossy plastic materials
+    const bodyMat = new THREE.MeshPhysicalMaterial({ color: th.body, roughness: 0.28, metalness: 0.08, clearcoat: 0.7 });
+    const trimMat = new THREE.MeshPhysicalMaterial({ color: th.trim, roughness: 0.22, metalness: 0.1, clearcoat: 0.85 });
+    const hoodMat = new THREE.MeshPhysicalMaterial({ color: th.hood, roughness: 0.22, metalness: 0.1, clearcoat: 0.85 });
+    const steelMat = new THREE.MeshPhysicalMaterial({ color: 0x94a3b8, roughness: 0.22, metalness: 0.86, clearcoat: 0.4 });
+    const neonA = new THREE.MeshBasicMaterial({ color: th.ledA });
+    const neonB = new THREE.MeshBasicMaterial({ color: th.ledB });
     const brassMat = new THREE.MeshPhysicalMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.18, clearcoat: 0.6 });
 
-    // Lower stainless-steel coin deck + thick molded-plastic base skirt
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH, 0.34, DECK_FRONT_Z - DECK_BACK_Z), steelMat);
-    deck.position.set(0, -0.17, (DECK_FRONT_Z + DECK_BACK_Z) / 2);
-    deck.receiveShadow = true;
-    this.scene.add(deck);
-
-    // Chunky molded blue-red arcade front trim under the deck
-    const frontSkirt = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH + 0.7, 0.9, 0.36), bluePlastic);
-    frontSkirt.position.set(0, -0.72, DECK_FRONT_Z - 0.12);
-    this.scene.add(frontSkirt);
-
-    // Glowing front lip edge indicator
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH, 0.08, 0.1), neonCyan);
-    lip.position.set(0, 0.01, DECK_FRONT_Z);
-    this.scene.add(lip);
-
-    // Matte-glossy molded plastic back wall with neon cyan & red chevron strips
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH + 0.9, 5.4, 0.36), blackPlastic);
-    backWall.position.set(0, 2.35, DECK_BACK_Z - 0.18);
-    this.scene.add(backWall);
-
-    // Chunky top plastic marquee hood over the 5 coin slots!
-    const marquee = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH + 1.0, 0.55, 1.1), redPlastic);
-    marquee.position.set(0, 5.0, DECK_BACK_Z + 0.25);
-    this.scene.add(marquee);
-
-    for (let i = 0; i < 3; i++) {
-      const stripL = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 0.08), i % 2 === 0 ? neonCyan : neonRed);
-      stripL.position.set(-1.1, 1.8 + i * 0.85, DECK_BACK_Z + 0.03);
-      stripL.rotation.z = 0.22;
-      this.scene.add(stripL);
-
-      const stripR = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.1, 0.08), i % 2 === 0 ? neonCyan : neonRed);
-      stripR.position.set(1.1, 1.8 + i * 0.85, DECK_BACK_Z + 0.03);
-      stripR.rotation.z = -0.22;
-      this.scene.add(stripR);
-    }
-
-    // Thick chunky molded-plastic side pillars with neon bumper ribs
-    const wallGeo = new THREE.BoxGeometry(0.42, 5.3, 4.4);
-    const leftWall = new THREE.Mesh(wallGeo, blackPlastic);
-    leftWall.position.set(-DECK_WIDTH / 2 - 0.21, 2.25, -0.8);
-    this.scene.add(leftWall);
-
-    const rightWall = new THREE.Mesh(wallGeo, blackPlastic);
-    rightWall.position.set(DECK_WIDTH / 2 + 0.21, 2.25, -0.8);
-    this.scene.add(rightWall);
-
-    const pillarTrimGeo = new THREE.CylinderGeometry(0.16, 0.16, 5.3, 14);
-    const leftTrim = new THREE.Mesh(pillarTrimGeo, bluePlastic);
-    leftTrim.position.set(-DECK_WIDTH / 2 - 0.22, 2.25, 1.42);
-    this.scene.add(leftTrim);
-
-    const rightTrim = new THREE.Mesh(pillarTrimGeo, bluePlastic);
-    rightTrim.position.set(DECK_WIDTH / 2 + 0.22, 2.25, 1.42);
-    this.scene.add(rightTrim);
-
-    // 5 Chunky 3D Stainless-steel & molded-plastic slot housings across the top bezel
-    SLOT_XS.forEach(sx => {
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.44, 0.38), steelMat);
-      plate.position.set(sx, 4.65, DECK_BACK_Z + 0.35);
-      this.scene.add(plate);
-      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.24, 0.42), neonCyan);
-      slit.position.set(sx, 4.65, DECK_BACK_Z + 0.35);
-      this.scene.add(slit);
-    });
-
-    // Staggered Brass Plinko Bounce Pins with chunky collar caps!
-    const pinGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.68, 14);
-    this.pinPositions = [
-      [-1.5, 3.65], [-0.5, 3.65], [0.5, 3.65], [1.5, 3.65],
-      [-2.0, 2.85], [-1.0, 2.85], [0.0, 2.85], [1.0, 2.85], [2.0, 2.85],
-      [-1.5, 2.05], [-0.5, 2.05], [0.5, 2.05], [1.5, 2.05]
-    ];
-    for (const [px, py] of this.pinPositions) {
-      const pin = new THREE.Mesh(pinGeo, brassMat);
-      pin.rotation.x = Math.PI / 2;
-      pin.position.set(px, py, DECK_BACK_Z + 0.32);
-      this.scene.add(pin);
-    }
-
-    // Translucent glass guide pane in front of the Plinko pins
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xbae6fd,
-      transparent: true,
-      opacity: 0.14,
-      roughness: 0.06,
-      metalness: 0.1
-    });
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH, 3.2, 0.05), glassMat);
-    glass.position.set(0, 3.25, DECK_BACK_Z + 0.68);
-    this.scene.add(glass);
-
-    // Lower Payout Chute tray below front lip
-    const chute = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH + 0.7, 0.28, 1.4), blackPlastic);
-    chute.position.set(0, -1.2, DECK_FRONT_Z + 0.65);
-    chute.rotation.x = 0.25;
-    this.scene.add(chute);
-
-    // Chunky molded-plastic & brushed-steel Moving Upper Pusher Shelf
-    this.pusherMesh = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH - 0.08, 0.56, 2.2), steelMat);
-    this.pusherMesh.castShadow = true;
-    this.pusherMesh.receiveShadow = true;
-    this.scene.add(this.pusherMesh);
-
-    const pusherBumper = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH - 0.06, 0.18, 0.14), redPlastic);
-    pusherBumper.position.set(0, 0.18, 1.08);
-    this.pusherMesh.add(pusherBumper);
-
-    const pusherFrontGlow = new THREE.Mesh(new THREE.BoxGeometry(DECK_WIDTH - 0.12, 0.06, 0.06), neonCyan);
-    pusherFrontGlow.position.set(0, 0.26, 1.14);
-    this.pusherMesh.add(pusherFrontGlow);
-  }
-
-  _initPhysicsWorld() {
-    this.world = new CANNON.World({
-      gravity: new CANNON.Vec3(0, -15.5, 0)
-    });
+    // Physics World
+    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -16.5, 0) });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.allowSleep = true;
-    this.world.solver.iterations = 12;
+    this.world.solver.iterations = 10;
 
-    // Realistic metal-on-metal materials
     this.matCoin = new CANNON.Material("coin");
     this.matDeck = new CANNON.Material("deck");
     this.matPusher = new CANNON.Material("pusher");
     this.matPin = new CANNON.Material("pin");
     this.matTarget = new CANNON.Material("target");
 
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matCoin, { friction: 0.30, restitution: 0.12 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matDeck, { friction: 0.26, restitution: 0.10 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPusher, { friction: 0.58, restitution: 0.06 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPin, { friction: 0.12, restitution: 0.42 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matDeck, { friction: 0.35, restitution: 0.18 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matCoin, { friction: 0.45, restitution: 0.15 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matPusher, { friction: 0.55, restitution: 0.10 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matCoin, { friction: 0.28, restitution: 0.1 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matDeck, { friction: 0.24, restitution: 0.08 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPusher, { friction: 0.62, restitution: 0.05 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPin, { friction: 0.04, restitution: 0.45 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matDeck, { friction: 0.42, restitution: 0.05 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matCoin, { friction: 0.46, restitution: 0.08 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matPusher, { friction: 0.6, restitution: 0.05 }));
 
-    // Static Lower Coin Deck
+    const addStaticBox = (w, h, d, x, y, z, mat3, matPhys = this.matDeck, rotY = 0) => {
+      if (mat3) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat3);
+        m.position.set(x, y, z);
+        m.rotation.y = rotY;
+        m.receiveShadow = true;
+        m.castShadow = true;
+        this.cabinetGroup.add(m);
+      }
+      if (matPhys) {
+        const b = new CANNON.Body({ mass: 0, material: matPhys });
+        b.addShape(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)));
+        b.position.set(x, y, z);
+        if (rotY) b.quaternion.setFromEuler(0, rotY, 0);
+        this.world.addBody(b);
+      }
+    };
+
+    // Lower stainless-steel deck + molded plastic front trim + glowing lip
     const deckLen = DECK_FRONT_Z - DECK_BACK_Z;
-    const deckBody = new CANNON.Body({ mass: 0, material: this.matDeck });
-    deckBody.addShape(new CANNON.Box(new CANNON.Vec3(DECK_WIDTH / 2, 0.15, deckLen / 2)));
-    deckBody.position.set(0, -0.15, (DECK_FRONT_Z + DECK_BACK_Z) / 2);
-    this.world.addBody(deckBody);
+    addStaticBox(W, 0.34, deckLen, 0, -0.17, (DECK_FRONT_Z + DECK_BACK_Z) / 2, steelMat, this.matDeck);
+    addStaticBox(W + 0.7, 0.9, 0.36, 0, -0.72, DECK_FRONT_Z - 0.14, trimMat, null);
+    addStaticBox(W, 0.08, 0.1, 0, 0.01, DECK_FRONT_Z, neonA, null);
 
-    // Back wall
-    const backBody = new CANNON.Body({ mass: 0, material: this.matDeck });
-    backBody.addShape(new CANNON.Box(new CANNON.Vec3(DECK_WIDTH / 2 + 0.3, 2.6, 0.15)));
-    backBody.position.set(0, 2.3, DECK_BACK_Z - 0.15);
-    this.world.addBody(backBody);
+    // Back wall + top plastic marquee hood
+    addStaticBox(W + 0.9, 5.4, 0.36, 0, 2.35, DECK_BACK_Z - 0.18, bodyMat, this.matDeck);
+    addStaticBox(W + 1.0, 0.55, 1.25, 0, 4.7, DECK_BACK_Z + 0.32, hoodMat, null);
 
-    // Front Plinko Glass Guide (keeps falling coins in the Plinko chute until they hit the upper pusher)
-    const glassBody = new CANNON.Body({ mass: 0, material: this.matDeck });
-    glassBody.addShape(new CANNON.Box(new CANNON.Vec3(DECK_WIDTH / 2, 1.6, 0.05)));
-    glassBody.position.set(0, 3.25, DECK_BACK_Z + 0.68);
-    this.world.addBody(glassBody);
-
-    // Side walls (open near front z > 1.4 so coins pushed sideways can fall into side gutters!)
-    const sideShape = new CANNON.Box(new CANNON.Vec3(0.15, 2.5, 2.15));
-    const leftWall = new CANNON.Body({ mass: 0, material: this.matDeck });
-    leftWall.addShape(sideShape);
-    leftWall.position.set(-DECK_WIDTH / 2 - 0.15, 2.2, -0.8);
-    this.world.addBody(leftWall);
-
-    const rightWall = new CANNON.Body({ mass: 0, material: this.matDeck });
-    rightWall.addShape(sideShape);
-    rightWall.position.set(DECK_WIDTH / 2 + 0.15, 2.2, -0.8);
-    this.world.addBody(rightWall);
-
-    // Brass Plinko Bounce Pins (real cylindrical colliders!)
-    const pinShape = new CANNON.Cylinder(0.08, 0.08, 0.65, 10);
-    const pinQuat = new CANNON.Quaternion();
-    pinQuat.setFromEuler(Math.PI / 2, 0, 0);
-    for (const [px, py] of this.pinPositions) {
-      const pinBody = new CANNON.Body({ mass: 0, material: this.matPin });
-      pinBody.addShape(pinShape, new CANNON.Vec3(0, 0, 0), pinQuat);
-      pinBody.position.set(px, py, DECK_BACK_Z + 0.32);
-      this.world.addBody(pinBody);
+    // Neon chevron strips on back wall
+    for (let i = 0; i < 3; i++) {
+      const sL = new THREE.Mesh(new THREE.BoxGeometry(W * 0.38, 0.1, 0.06), i % 2 === 0 ? neonA : neonB);
+      sL.position.set(-W * 0.21, 1.6 + i * 0.8, DECK_BACK_Z + 0.03);
+      sL.rotation.z = 0.2;
+      this.cabinetGroup.add(sL);
+      const sR = new THREE.Mesh(new THREE.BoxGeometry(W * 0.38, 0.1, 0.06), i % 2 === 0 ? neonA : neonB);
+      sR.position.set(W * 0.21, 1.6 + i * 0.8, DECK_BACK_Z + 0.03);
+      sR.rotation.z = -0.2;
+      this.cabinetGroup.add(sR);
     }
 
-    // Reciprocating Upper Pusher Shelf (KINEMATIC RIGID BODY!)
-    this.pusherBody = new CANNON.Body({
-      type: CANNON.Body.KINEMATIC,
-      mass: 0,
-      material: this.matPusher
+    // Chunky molded side walls + front glossy columns (side gutters open near front z > 1.35!)
+    addStaticBox(0.42, 5.2, 4.3, -W / 2 - 0.21, 2.2, -0.85, bodyMat, this.matDeck);
+    addStaticBox(0.42, 5.2, 4.3, W / 2 + 0.21, 2.2, -0.85, bodyMat, this.matDeck);
+
+    const colGeo = new THREE.CylinderGeometry(0.17, 0.17, 5.2, 14);
+    [-W / 2 - 0.22, W / 2 + 0.22].forEach(cx => {
+      const col = new THREE.Mesh(colGeo, trimMat);
+      col.position.set(cx, 2.2, 1.32);
+      this.cabinetGroup.add(col);
     });
-    this.pusherBody.addShape(new CANNON.Box(new CANNON.Vec3((DECK_WIDTH - 0.08) / 2, 0.28, 1.1)));
-    this.pusherBody.position.set(0, 0.285, -1.7);
+
+    // 5 Chunky slot plates at top
+    this.slotXs.forEach(sx => {
+      addStaticBox(0.62, 0.38, 0.36, sx, 4.32, DECK_BACK_Z + 0.45, steelMat, null);
+      addStaticBox(0.1, 0.22, 0.4, sx, 4.32, DECK_BACK_Z + 0.45, neonA, null);
+    });
+
+    // Wide Plinko front glass guide (0.96 deep so coins NEVER wedge!)
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.14, roughness: 0.06 });
+    addStaticBox(W, 2.9, 0.06, 0, 2.95, DECK_BACK_Z + 0.96, glassMat, this.matDeck);
+
+    // Offset Brass Plinko Bounce Pins (offset from slotXs so coins NEVER stall dead-center!)
+    const pinRows = cfg.structure === "dense_plinko"
+      ? [
+          { y: 3.55, xs: [-1.45, -0.48, 0.48, 1.45] },
+          { y: 2.85, xs: [-1.95, -0.96, 0.22, 1.18, 2.02] },
+          { y: 2.15, xs: [-1.45, -0.48, 0.48, 1.45] }
+        ]
+      : [
+          { y: 3.35, xs: [-1.35, -0.45, 0.45, 1.35] },
+          { y: 2.45, xs: [-1.85, -0.9, 0.22, 1.12, 1.92] }
+        ];
+
+    const pinGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.92, 12);
+    const pinShape = new CANNON.Cylinder(0.08, 0.08, 0.92, 10);
+    const pinQuat = new CANNON.Quaternion();
+    pinQuat.setFromEuler(Math.PI / 2, 0, 0);
+    for (const row of pinRows) {
+      for (const px of row.xs) {
+        if (Math.abs(px) > W / 2 - 0.35) continue;
+        const pm = new THREE.Mesh(pinGeo, brassMat);
+        pm.rotation.x = Math.PI / 2;
+        pm.position.set(px, row.y, DECK_BACK_Z + 0.46);
+        this.cabinetGroup.add(pm);
+
+        const pb = new CANNON.Body({ mass: 0, material: this.matPin });
+        pb.addShape(pinShape, new CANNON.Vec3(0, 0, 0), pinQuat);
+        pb.position.set(px, row.y, DECK_BACK_Z + 0.46);
+        this.world.addBody(pb);
+      }
+    }
+
+    // SPECIAL CABINET STRUCTURES (Funnel, Center Pillar, Pinball Bumpers!)
+    if (cfg.structure === "funnel") {
+      addStaticBox(1.5, 0.42, 0.22, -W / 2 + 0.65, 0.21, 1.15, trimMat, this.matDeck, -0.45);
+      addStaticBox(1.5, 0.42, 0.22, W / 2 - 0.65, 0.21, 1.15, trimMat, this.matDeck, 0.45);
+    } else if (cfg.structure === "center_pillar") {
+      const pMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.48, 0.65, 18), hoodMat);
+      pMesh.position.set(0, 0.32, 0.65);
+      pMesh.castShadow = true;
+      this.cabinetGroup.add(pMesh);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.05, 8, 20), neonA);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, 0.62, 0.65);
+      this.cabinetGroup.add(ring);
+
+      const pb = new CANNON.Body({ mass: 0, material: this.matPin });
+      pb.addShape(new CANNON.Cylinder(0.46, 0.48, 0.65, 14));
+      pb.position.set(0, 0.32, 0.65);
+      this.world.addBody(pb);
+    } else if (cfg.structure === "bumpers") {
+      const bpos = [[-1.15, 0.95], [1.15, 0.95], [0, 1.55]];
+      for (const [bx, bz] of bpos) {
+        const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.48, 16), hoodMat);
+        bm.position.set(bx, 0.24, bz);
+        bm.castShadow = true;
+        this.cabinetGroup.add(bm);
+        const cap = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.05, 8, 18), neonA);
+        cap.rotation.x = Math.PI / 2;
+        cap.position.set(bx, 0.46, bz);
+        this.cabinetGroup.add(cap);
+
+        const bb = new CANNON.Body({ mass: 0, material: this.matPin });
+        bb.addShape(new CANNON.Cylinder(0.34, 0.36, 0.48, 12));
+        bb.position.set(bx, 0.24, bz);
+        this.world.addBody(bb);
+      }
+    }
+
+    // Lower payout chute tray
+    const chute = new THREE.Mesh(new THREE.BoxGeometry(W + 0.7, 0.26, 1.4), bodyMat);
+    chute.position.set(0, -1.2, DECK_FRONT_Z + 0.65);
+    chute.rotation.x = 0.24;
+    this.cabinetGroup.add(chute);
+
+    // Kinematic Moving Upper Pusher Shelf
+    this.pusherMesh = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.56, 2.2), steelMat);
+    this.pusherMesh.castShadow = true;
+    this.pusherMesh.receiveShadow = true;
+    this.cabinetGroup.add(this.pusherMesh);
+
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(W - 0.06, 0.18, 0.14), hoodMat);
+    bumper.position.set(0, 0.18, 1.08);
+    this.pusherMesh.add(bumper);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(W - 0.12, 0.06, 0.06), neonA);
+    glow.position.set(0, 0.26, 1.14);
+    this.pusherMesh.add(glow);
+
+    this.pusherBody = new CANNON.Body({ type: CANNON.Body.KINEMATIC, mass: 0, material: this.matPusher });
+    this.pusherBody.addShape(new CANNON.Box(new CANNON.Vec3((W - 0.08) / 2, 0.28, 1.1)));
+    this.pusherBody.position.set(0, 0.285, -1.62);
     this.world.addBody(this.pusherBody);
   }
 
-  _spawnCoin(x, y, z, isDropped = false) {
+  _spawnCoin(x, y, z, isDropped = false, forceGold = false) {
     const body = new CANNON.Body({
       mass: 1.0,
       material: this.matCoin,
-      linearDamping: 0.08,
-      angularDamping: 0.22,
+      linearDamping: 0.06,
+      angularDamping: 0.2,
       sleepSpeedLimit: 0.14,
-      sleepTimeLimit: 0.6
+      sleepTimeLimit: 0.55
     });
-    // Cannon Cylinder aligns along Y axis natively (matches Three.js CylinderGeometry!)
     body.addShape(new CANNON.Cylinder(COIN_RADIUS, COIN_RADIUS, COIN_HEIGHT, 12));
     body.position.set(x, y, z);
 
     if (isDropped) {
-      // Standing upright like inserting a real coin into a vertical arcade slot!
-      body.quaternion.setFromEuler(Math.PI / 2, 0, (Math.random() - 0.5) * 0.2);
-      body.velocity.set((Math.random() - 0.5) * 0.35, -1.2, 0);
+      // Slightly tilted vertical coin with crisp downward momentum so it NEVER stalls on pins!
+      body.quaternion.setFromEuler(Math.PI / 2, 0, (Math.random() - 0.5) * 0.25);
+      body.velocity.set((Math.random() - 0.5) * 0.55, -3.2, 0.15);
       body.addEventListener("collide", e => {
         const impact = Math.abs(e.contact.getImpactVelocityAlongNormal());
-        if (impact > 1.8) {
+        if (impact > 1.6) {
           if (e.body.material === this.matPin) sound.playPinPing();
           else sound.playClink(Math.min(1, impact / 8));
         }
@@ -415,7 +509,7 @@ class CoinPusher3D {
     }
 
     this.world.addBody(body);
-    const mats = isDropped || Math.random() < 0.45 ? this.goldCoinMats : this.coinMats;
+    const mats = (isDropped || forceGold || Math.random() < 0.45) ? this.goldCoinMats : this.silverCoinMats;
     const mesh = new THREE.Mesh(this.coinGeo, mats);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -428,100 +522,94 @@ class CoinPusher3D {
     return coin;
   }
 
-  _spawnTargetPokeball() {
-    // Weighted 3D Poké Ball resting on top of the front coin bed!
+  _spawnTarget(tDef) {
+    // Every Target uses a FLAT-BOTTOM Box collider so it NEVER spontaneously rolls off on its own!
     const body = new CANNON.Body({
-      mass: 2.8,
+      mass: tDef.mass || 2.5,
       material: this.matTarget,
-      linearDamping: 0.32,
-      angularDamping: 0.45
+      linearDamping: 0.35,
+      angularDamping: 0.55
     });
-    body.addShape(new CANNON.Sphere(0.46));
-    body.position.set(0.05, 0.72, 1.02);
+
+    const group = new THREE.Group();
+    if (tDef.kind === "pokeball") {
+      body.addShape(new CANNON.Box(new CANNON.Vec3(0.4, 0.42, 0.4)));
+      const stand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.38, 0.42, 0.12, 20),
+        new THREE.MeshPhysicalMaterial({ color: 0x0f172a, clearcoat: 0.8 })
+      );
+      stand.position.y = -0.36;
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 24), this.pokeballMat);
+      ball.position.y = 0.02;
+      ball.castShadow = true;
+      group.add(stand, ball);
+    } else if (tDef.kind === "gacha") {
+      body.addShape(new CANNON.Box(new CANNON.Vec3(0.38, 0.4, 0.38)));
+      const top = new THREE.Mesh(
+        new THREE.SphereGeometry(0.4, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2),
+        new THREE.MeshPhysicalMaterial({ color: 0xf472b6, clearcoat: 0.9, roughness: 0.12 })
+      );
+      const bot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.4, 20, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+        new THREE.MeshPhysicalMaterial({ color: 0xf8fafc, clearcoat: 0.9, roughness: 0.15 })
+      );
+      const stand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.4, 0.12, 18),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6 })
+      );
+      stand.position.y = -0.34;
+      group.add(stand, top, bot);
+    } else if (tDef.kind === "rubik") {
+      body.addShape(new CANNON.Box(new CANNON.Vec3(0.38, 0.38, 0.38)));
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.76), this.rubikMats);
+      cube.castShadow = true;
+      group.add(cube);
+    } else if (tDef.kind === "goldbar") {
+      body.addShape(new CANNON.Box(new CANNON.Vec3(0.55, 0.24, 0.34)));
+      const bar = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.48, 0.68),
+        new THREE.MeshPhysicalMaterial({ color: 0xfacc15, metalness: 0.92, roughness: 0.15, clearcoat: 0.7 })
+      );
+      bar.castShadow = true;
+      group.add(bar);
+    } else {
+      // Treasure Chest
+      body.addShape(new CANNON.Box(new CANNON.Vec3(0.48, 0.38, 0.36)));
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.96, 0.76, 0.72),
+        new THREE.MeshPhysicalMaterial({ color: 0x92400e, roughness: 0.4, clearcoat: 0.5 })
+      );
+      const band = new THREE.Mesh(
+        new THREE.BoxGeometry(1.0, 0.18, 0.76),
+        new THREE.MeshPhysicalMaterial({ color: 0xfacc15, metalness: 0.9, roughness: 0.18 })
+      );
+      box.castShadow = true;
+      group.add(box, band);
+    }
+
+    body.position.set(tDef.x, 0.72, tDef.z);
     this.world.addBody(body);
-
-    const mesh = new THREE.Mesh(this.pokeballGeo, this.pokeballMat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.dynamicGroup.add(mesh);
-
-    this.target = { body, mesh, won: false };
-  }
-
-  resetLevel() {
-    while (this.dynamicGroup.children.length) {
-      this.dynamicGroup.remove(this.dynamicGroup.children[0]);
-    }
-    this.coins = [];
-    this.target = null;
-    this._initPhysicsWorld();
-
-    this.state = {
-      coinsLeft: 25,
-      payoutCoins: 0,
-      status: "playing", // playing | won | lost
-      time: 0,
-      settleTimer: 0,
-      toastTimer: 0,
-      dropCooldown: 0
-    };
-
-    // Pre-populate realistic layered coin bed across lower deck + upper pusher shelf!
-    // Lower deck layer 1 (front & middle)
-    for (let row = 0; row < 4; row++) {
-      for (let col = 0; col < 6; col++) {
-        const x = -1.95 + col * 0.78 + (row % 2 ? 0.16 : -0.1) + (Math.random() - 0.5) * 0.08;
-        const z = -0.35 + row * 0.78 + (Math.random() - 0.5) * 0.08;
-        this._spawnCoin(x, 0.06, z, false);
-      }
-    }
-    // Lower deck layer 2 (overlapping coins for real pushing chain reaction!)
-    for (let row = 0; row < 3; row++) {
-      for (let col = 0; col < 5; col++) {
-        const x = -1.55 + col * 0.78 + (Math.random() - 0.5) * 0.12;
-        const z = 0.05 + row * 0.76 + (Math.random() - 0.5) * 0.1;
-        this._spawnCoin(x, 0.18, z, false);
-      }
-    }
-    // Upper pusher shelf starter coins
-    for (let row = 0; row < 2; row++) {
-      for (let col = 0; col < 5; col++) {
-        const x = -1.6 + col * 0.8 + (Math.random() - 0.5) * 0.1;
-        const z = -2.0 + row * 0.72;
-        this._spawnCoin(x, 0.65, z, false);
-      }
-    }
-
-    // Spawn the Poké Ball Target Object right on top of the coin bed!
-    this._spawnTargetPokeball();
-
-    // Pre-settle physics for 30 sub-steps so coins start cleanly resting
-    for (let i = 0; i < 30; i++) this.world.step(1 / 60);
-    this._syncMeshes();
-
-    this.ui.modalResult.classList.add("hidden");
-    this._updateHud();
-    this._showToast("🪙 Chọn khe 1–5 để thả xu đẩy Poké Ball rơi xuống!");
+    this.dynamicGroup.add(group);
+    this.targets.push({ body, mesh: group, kind: tDef.kind, won: false, lost: false });
   }
 
   _dropInSlot(slotIdx) {
     sound.init();
     const s = this.state;
-    if (s.status !== "playing") return;
-    if (s.dropCooldown > 0) return;
+    if (s.status !== "playing" || s.dropCooldown > 0) return;
     if (s.coinsLeft <= 0) {
       this._showToast("⚠️ Đã hết xu — chờ bàn xu đẩy xong...");
       return;
     }
 
-    const sx = SLOT_XS[Math.max(0, Math.min(SLOT_XS.length - 1, slotIdx))];
+    const sx = this.slotXs[Math.max(0, Math.min(this.slotXs.length - 1, slotIdx))];
     s.coinsLeft--;
-    s.dropCooldown = 0.22;
+    s.dropCooldown = 0.2;
     s.settleTimer = 0;
     sound.playInsert();
 
-    // Wake up nearby coins & spawn upright coin inside the top Plinko slot!
-    this._spawnCoin(sx + (Math.random() - 0.5) * 0.06, 4.45, DECK_BACK_Z + 0.34, true);
+    // Spawn visibly right below the stainless slot plate & above the brass Plinko pins!
+    this._spawnCoin(sx + (Math.random() - 0.5) * 0.08, 3.92, DECK_BACK_Z + 0.46, true, true);
     this._updateHud();
   }
 
@@ -529,12 +617,9 @@ class CoinPusher3D {
     window.addEventListener("resize", () => this._resize());
 
     this.ui.slotBtns.forEach(btn => {
-      btn.addEventListener("click", () => {
-        this._dropInSlot(Number(btn.dataset.slot));
-      });
+      btn.addEventListener("click", () => this._dropInSlot(Number(btn.dataset.slot)));
     });
 
-    // Also allow tapping directly anywhere on the 3D cabinet to pick the nearest of the 5 slots!
     this.renderer.domElement.addEventListener("pointerdown", e => {
       const rect = this.renderer.domElement.getBoundingClientRect();
       const nx = (e.clientX - rect.left) / rect.width;
@@ -542,12 +627,38 @@ class CoinPusher3D {
       this._dropInSlot(slotIdx);
     });
 
-    this.ui.btnRestart.addEventListener("click", () => { sound.init(); this.resetLevel(); });
-    this.ui.btnPlayAgain.addEventListener("click", () => { sound.init(); this.resetLevel(); });
+    this.ui.btnLevels.addEventListener("click", () => this._openLevelsModal());
+    this.ui.btnCloseLevels.addEventListener("click", () => this.ui.modalLevels.classList.add("hidden"));
+    this.ui.btnRestart.addEventListener("click", () => { sound.init(); this.loadLevel(this.levelIdx); });
+    this.ui.btnPlayAgain.addEventListener("click", () => { sound.init(); this.loadLevel(this.levelIdx); });
+    this.ui.btnNextLevel.addEventListener("click", () => {
+      sound.init();
+      this.loadLevel(this.levelIdx + 1 < COIN_LEVELS.length ? this.levelIdx + 1 : 0);
+    });
     this.ui.btnMute.addEventListener("click", () => {
       sound.setMuted(!sound.muted);
       this.ui.btnMute.textContent = sound.muted ? "🔇" : "🔊";
     });
+  }
+
+  _openLevelsModal() {
+    const list = this.ui.levelList;
+    list.innerHTML = "";
+    COIN_LEVELS.forEach((lv, i) => {
+      const btn = document.createElement("button");
+      btn.className = "level-item" + (i === this.levelIdx ? " active" : "");
+      const ok = this.cleared.has(lv.level) ? "✅" : "—";
+      btn.innerHTML = `
+        <div>
+          <div class="li-title">Lv ${lv.level}: ${lv.name}</div>
+          <div class="li-sub">${lv.coins} xu • ${lv.towers.length} tháp xu • ${lv.targets.length} mục tiêu</div>
+        </div>
+        <div style="font-size:18px">${ok}</div>
+      `;
+      btn.addEventListener("click", () => this.loadLevel(i));
+      list.appendChild(btn);
+    });
+    this.ui.modalLevels.classList.remove("hidden");
   }
 
   _resize() {
@@ -566,22 +677,23 @@ class CoinPusher3D {
 
   _updateHud() {
     const s = this.state;
+    const done = this.targets.filter(t => t.won).length;
+    const total = this.targets.length;
     this.ui.coins.textContent = String(s.coinsLeft);
     this.ui.payout.textContent = String(s.payoutCoins);
-    this.ui.target.textContent = this.target && this.target.won ? "🔴 Poké Ball 1/1 ✅" : "🔴 Poké Ball 0/1";
+    this.ui.target.textContent = `🎁 Mục tiêu ${done}/${total}${done === total ? " ✅" : ""}`;
   }
 
   _syncMeshes() {
     this.pusherMesh.position.copy(this.pusherBody.position);
     this.pusherMesh.quaternion.copy(this.pusherBody.quaternion);
-
     for (const c of this.coins) {
       c.mesh.position.copy(c.body.position);
       c.mesh.quaternion.copy(c.body.quaternion);
     }
-    if (this.target) {
-      this.target.mesh.position.copy(this.target.body.position);
-      this.target.mesh.quaternion.copy(this.target.body.quaternion);
+    for (const t of this.targets) {
+      t.mesh.position.copy(t.body.position);
+      t.mesh.quaternion.copy(t.body.quaternion);
     }
   }
 
@@ -589,16 +701,23 @@ class CoinPusher3D {
     const s = this.state;
     if (s.status !== "playing") return;
     s.status = won ? "won" : "lost";
-    if (won) sound.playWin();
-    else sound.playLose();
+    if (won) {
+      sound.playWin();
+      this.cleared.add(this.cfg.level);
+      localStorage.setItem(STORAGE_CLEARED, JSON.stringify([...this.cleared]));
+    } else {
+      sound.playLose();
+    }
 
-    this.ui.resBadge.textContent = won ? "LEVEL 1 HOÀN THÀNH!" : "HẾT XU RỒI!";
-    this.ui.resTitle.textContent = won ? "🏆 ĐẨY RƠI POKÉ BALL!" : "💸 CHƯA ĐẨY ĐƯỢC MỤC TIÊU";
+    this.ui.resBadge.textContent = won ? `LEVEL ${this.cfg.level}/10 HOÀN THÀNH!` : `LEVEL ${this.cfg.level} — THẤT BẠI`;
+    this.ui.resTitle.textContent = won ? "🏆 ĐẨY RƠI KHO BÁU!" : "💸 HẾT XU RỒI!";
     this.ui.resDesc.textContent = won
-      ? "Chúc mừng! Bạn đã tính toán slot thả xu chuẩn xác để đẩy Poké Ball xuống máng trả thưởng!"
-      : "Bạn đã hết xu mà Poké Ball vẫn chưa rơi qua mép bàn. Thử căn nhịp thanh đẩy lại nhé!";
+      ? "Tuyệt vời! Bạn đã đẩy toàn bộ mục tiêu xuống máng trả thưởng!"
+      : "Bạn đã hết xu mà chưa đẩy hết mục tiêu qua mép trước. Thử căn lại slot thả nhé!";
     this.ui.resCoins.textContent = String(s.coinsLeft);
     this.ui.resPayout.textContent = String(s.payoutCoins);
+    this.ui.btnNextLevel.classList.toggle("hidden", !won);
+    this.ui.btnNextLevel.textContent = this.levelIdx + 1 < COIN_LEVELS.length ? "LEVEL TIẾP THEO ▶" : "CHƠI LẠI TỪ LEVEL 1";
     this.ui.modalResult.classList.remove("hidden");
   }
 
@@ -619,37 +738,42 @@ class CoinPusher3D {
       if (s.toastTimer <= 0) this.ui.toast.classList.add("hidden");
     }
 
-    // Smooth real-life reciprocating pusher motion with true kinematic velocity!
-    const omega = 1.65;
-    const amp = 0.72;
+    // Reciprocating kinematic pusher motion
+    const omega = this.cfg.pusherSpeed;
+    const amp = this.cfg.pusherAmp;
     const centerZ = -1.62;
     const targetZ = centerZ + Math.sin(s.time * omega) * amp;
     const velZ = Math.cos(s.time * omega) * amp * omega;
     this.pusherBody.velocity.set(0, 0, velZ);
     this.pusherBody.position.z = targetZ;
 
-    // Wake sleeping coins near the moving pusher edge so friction pushes them realistically
+    // Anti-jam guard for Plinko zone: a coin can NEVER balance/wedge on a brass pin!
     for (const c of this.coins) {
-      if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.55) {
+      if (c.body.position.y > 1.35 && c.body.velocity.lengthSquared() < 0.9) {
+        c.body.wakeUp();
+        c.body.velocity.x += (c.body.position.x >= 0 ? -1 : 1) * (1.2 + Math.random() * 0.8);
+        c.body.velocity.y -= 2.5;
+      }
+      if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
         c.body.wakeUp();
       }
     }
-    if (this.target && this.target.body.sleepState === CANNON.Body.SLEEPING) {
-      this.target.body.wakeUp();
+    for (const t of this.targets) {
+      if (!t.won && t.body.sleepState === CANNON.Body.SLEEPING) t.body.wakeUp();
     }
 
     this.world.step(1 / 60, dt, 4);
     this._syncMeshes();
 
-    // Check coins falling off front payout lip vs lost side gutters!
+    // Check coins dropping off front lip (+1 coin refund!) vs lost side gutters
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const c = this.coins[i];
       const pos = c.body.position;
       if (pos.y < -0.65) {
-        const isFrontPayout = pos.z > DECK_FRONT_Z - 0.1 && Math.abs(pos.x) < DECK_WIDTH / 2 + 0.15;
-        if (isFrontPayout && s.status === "playing") {
+        const isFront = pos.z > DECK_FRONT_Z - 0.15 && Math.abs(pos.x) < this.deckW / 2 + 0.15;
+        if (isFront && s.status === "playing") {
           s.payoutCoins++;
-          s.coinsLeft++; // Real coin pusher: front payout refunds +1 coin!
+          s.coinsLeft++;
           s.settleTimer = 0;
           sound.playPayout();
           this._showToast("💰 +1 XU RƠI XUỐNG MÁNG!");
@@ -661,24 +785,32 @@ class CoinPusher3D {
       }
     }
 
-    // Check Target Poké Ball falling off the front lip -> WIN!
-    if (this.target && !this.target.won && s.status === "playing") {
-      const tp = this.target.body.position;
-      if (tp.y < -0.55 && tp.z > DECK_FRONT_Z - 0.2) {
-        this.target.won = true;
-        this._updateHud();
-        this._endLevel(true);
-      } else if (tp.y < -1.5) {
-        // Dropped off side gutter by freak roll -> respawn gently or lose
-        this._endLevel(false);
+    // Check Target Prizes dropping off the front lip!
+    if (s.status === "playing") {
+      let allWon = true;
+      for (const t of this.targets) {
+        if (t.won) continue;
+        allWon = false;
+        const tp = t.body.position;
+        if (tp.y < -0.55 && tp.z > DECK_FRONT_Z - 0.25 && Math.abs(tp.x) < this.deckW / 2 + 0.25) {
+          t.won = true;
+          sound.playPayout();
+          this._showToast("🎁 ĐÃ ĐẨY RƠI 1 MỤC TIÊU!");
+          this._updateHud();
+        } else if (tp.y < -1.6) {
+          // Fell off side gutter -> respawn on center back or lose
+          this._endLevel(false);
+          return;
+        }
       }
-    }
+      if (this.targets.length > 0 && this.targets.every(t => t.won)) {
+        this._endLevel(true);
+        return;
+      }
 
-    // Check Out-of-Coins Loss after pusher completes a full cycle (~4.5s) with 0 coins left
-    if (s.status === "playing" && s.coinsLeft <= 0) {
-      s.settleTimer += dt;
-      if (s.settleTimer >= 4.8) {
-        this._endLevel(false);
+      if (s.coinsLeft <= 0) {
+        s.settleTimer += dt;
+        if (s.settleTimer >= 5.0) this._endLevel(false);
       }
     }
   }

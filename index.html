@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Coin Pusher 365 — 3D Physics Prototype (Level 1)</title>
+  <title>Coin Pusher 365 — 3D Physics Arcade (10 Levels)</title>
   <link rel="stylesheet" href="style.css" />
   <script type="importmap">
     {
@@ -20,10 +20,11 @@
     <header class="hud-top">
       <div class="brand-row">
         <div class="brand-title">
-          <span class="badge">LEVEL 1 • REAL 3D PHYSICS</span>
-          <h1>COIN PUSHER 365</h1>
+          <span class="badge" id="hud-level-badge">LEVEL 1/10 • REAL 3D PHYSICS</span>
+          <h1 id="hud-level-name">Classic Neon 365</h1>
         </div>
         <div class="hud-btns">
+          <button id="btn-levels" class="mini-btn" title="Chọn 10 Level">☰</button>
           <button id="btn-restart" class="mini-btn" title="Chơi lại">🔄</button>
           <button id="btn-mute" class="mini-btn" title="Âm thanh">🔊</button>
         </div>
@@ -62,17 +63,30 @@
       </div>
     </footer>
 
+    <!-- LEVEL SELECT MODAL -->
+    <div id="modal-levels" class="overlay hidden">
+      <div class="modal-card wide-card">
+        <div class="badge">COIN PUSHER 365 • 10 LEVELS</div>
+        <h2>CHỌN MÁY ĐẨY XU</h2>
+        <div id="level-list" class="level-list"></div>
+        <button id="btn-close-levels" class="btn-secondary">ĐÓNG</button>
+      </div>
+    </div>
+
     <!-- RESULT OVERLAY -->
     <div id="modal-result" class="overlay hidden">
       <div class="modal-card">
         <div id="res-badge" class="badge">LEVEL 1 HOÀN THÀNH</div>
         <h2 id="res-title">🏆 ĐẨY THÀNH CÔNG!</h2>
-        <p id="res-desc" class="modal-sub">Bạn đã đẩy rơi Poké Ball xuống máng trả thưởng!</p>
+        <p id="res-desc" class="modal-sub">Bạn đã đẩy rơi toàn bộ mục tiêu xuống máng trả thưởng!</p>
         <div class="res-stats">
           <div><span>Xu còn dư</span><strong id="res-coins">0</strong></div>
           <div><span>Xu thu hồi</span><strong id="res-payout">0</strong></div>
         </div>
-        <button id="btn-play-again" class="btn-primary">CHƠI LẠI LEVEL 1 🔄</button>
+        <div class="modal-actions">
+          <button id="btn-next-level" class="btn-primary">LEVEL TIẾP THEO ▶</button>
+          <button id="btn-play-again" class="btn-secondary">CHƠI LẠI MÀN NÀY 🔄</button>
+        </div>
       </div>
     </div>
   </div>
