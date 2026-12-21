@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=27";
-import { sound } from "./audio.js?v=27";
+import { COIN_LEVELS } from "./levels.js?v=28";
+import { sound } from "./audio.js?v=28";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -158,20 +158,16 @@ class CoinPusher3D {
     this.renderer.shadowMap.enabled = false; // Zero shadow-pass overhead -> locked 60 FPS with 100+ coins!
     this.container.appendChild(this.renderer.domElement);
 
-    // Rich 3-point arcade lighting
-    this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.05));
+    // Clean, even 3-point studio lighting (no close PointLight glare dots on backboard or coins!)
+    this.scene.add(new THREE.HemisphereLight(0xf1f5f9, 0x1e293b, 1.15));
 
-    const key = new THREE.DirectionalLight(0xffffff, 1.4);
-    key.position.set(3.5, 9.5, 5.5);
+    const key = new THREE.DirectionalLight(0xffffff, 1.35);
+    key.position.set(3.5, 10, 6);
     this.scene.add(key);
 
-    this.ledLight = new THREE.PointLight(0x22d3ee, 2.3, 13);
-    this.ledLight.position.set(0, 3.8, -1.5);
-    this.scene.add(this.ledLight);
-
-    const chuteWarm = new THREE.PointLight(0xfbbf24, 1.6, 8);
-    chuteWarm.position.set(0, -0.35, 3.1);
-    this.scene.add(chuteWarm);
+    this.fillLight = new THREE.DirectionalLight(0xbae6fd, 0.55);
+    this.fillLight.position.set(-4, 6, 4);
+    this.scene.add(this.fillLight);
 
     // Gleaming Gold & Silver Coin Materials (fast MeshStandardMaterial -> 4x faster GPU, super shiny!)
     this.coinGeo = new THREE.CylinderGeometry(COIN_RADIUS, COIN_RADIUS, COIN_HEIGHT, 20);
@@ -299,7 +295,7 @@ class CoinPusher3D {
   _buildCabinetAndPhysics(cfg) {
     const W = this.deckW;
     const th = cfg.theme;
-    this.ledLight.color.setHex(th.ledA);
+    this.fillLight.color.setHex(th.ledA);
 
     // Fast glossy plastic materials (MeshStandardMaterial -> silky 60 FPS!)
     const bodyMat = new THREE.MeshStandardMaterial({ color: th.body, roughness: 0.28, metalness: 0.14 });
