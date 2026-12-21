@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Coin Pusher 365 — 3D Physics Prototype (Level 1)</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="cabinet-shell">
+    <!-- TOP ARCADE HUD -->
+    <header class="hud-top">
+      <div class="brand-row">
+        <div class="brand-title">
+          <span class="badge">LEVEL 1 • REAL 3D PHYSICS</span>
+          <h1>COIN PUSHER 365</h1>
+        </div>
+        <div class="hud-btns">
+          <button id="btn-restart" class="mini-btn" title="Chơi lại">🔄</button>
+          <button id="btn-mute" class="mini-btn" title="Âm thanh">🔊</button>
+        </div>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-box coins">
+          <span>XU CÒN LẠI</span>
+          <strong id="hud-coins">25</strong>
+        </div>
+        <div class="stat-box target">
+          <span>MỤC TIÊU</span>
+          <strong id="hud-target">🔴 Poké Ball 0/1</strong>
+        </div>
+        <div class="stat-box score">
+          <span>XU RƠI</span>
+          <strong id="hud-payout">0</strong>
+        </div>
+      </div>
+    </header>
+
+    <!-- 3D ARCADE VIEWPORT -->
+    <main class="stage-3d" id="viewport-3d">
+      <div id="toast" class="toast hidden"></div>
+    </main>
+
+    <!-- 5 STAINLESS-STEEL COIN DROP SLOTS -->
+    <footer class="slots-panel">
+      <div class="slots-hint">🪙 Chọn 1 trong 5 khe thả xu (hoặc chạm trực tiếp vào tủ máy) — đẩy <strong>Poké Ball</strong> rơi qua mép trước để thắng!</div>
+      <div class="slots-grid">
+        <button class="slot-btn" data-slot="0"><span class="slot-slit"></span><strong>SLOT 1</strong></button>
+        <button class="slot-btn" data-slot="1"><span class="slot-slit"></span><strong>SLOT 2</strong></button>
+        <button class="slot-btn" data-slot="2"><span class="slot-slit"></span><strong>SLOT 3</strong></button>
+        <button class="slot-btn" data-slot="3"><span class="slot-slit"></span><strong>SLOT 4</strong></button>
+        <button class="slot-btn" data-slot="4"><span class="slot-slit"></span><strong>SLOT 5</strong></button>
+      </div>
+    </footer>
+
+    <!-- RESULT OVERLAY -->
+    <div id="modal-result" class="overlay hidden">
+      <div class="modal-card">
+        <div id="res-badge" class="badge">LEVEL 1 HOÀN THÀNH</div>
+        <h2 id="res-title">🏆 ĐẨY THÀNH CÔNG!</h2>
+        <p id="res-desc" class="modal-sub">Bạn đã đẩy rơi Poké Ball xuống máng trả thưởng!</p>
+        <div class="res-stats">
+          <div><span>Xu còn dư</span><strong id="res-coins">0</strong></div>
+          <div><span>Xu thu hồi</span><strong id="res-payout">0</strong></div>
+        </div>
+        <button id="btn-play-again" class="btn-primary">CHƠI LẠI LEVEL 1 🔄</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="src/game.js"></script>
+</body>
+</html>
