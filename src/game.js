@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=17";
-import { sound } from "./audio.js?v=17";
+import { COIN_LEVELS } from "./levels.js?v=18";
+import { sound } from "./audio.js?v=18";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -529,11 +529,13 @@ class CoinPusher3D {
   }
 
   _spawnCoin(x, y, z, isDropped = false, forceGold = false) {
+    const isGold = isDropped || forceGold || Math.random() < 0.45;
+    // Heavier realistic coin weights: Gold = 5.5 (stronger pushing punch!), Silver = 3.5
     const body = new CANNON.Body({
-      mass: 1.0,
+      mass: isGold ? 5.5 : 3.5,
       material: this.matCoin,
       linearDamping: 0.04,
-      angularDamping: 0.62,
+      angularDamping: 0.68,
       sleepSpeedLimit: 0.12,
       sleepTimeLimit: 0.55
     });
@@ -560,7 +562,7 @@ class CoinPusher3D {
     }
 
     this.world.addBody(body);
-    const mats = (isDropped || forceGold || Math.random() < 0.45) ? this.goldCoinMats : this.silverCoinMats;
+    const mats = isGold ? this.goldCoinMats : this.silverCoinMats;
     const mesh = new THREE.Mesh(this.coinGeo, mats);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -910,6 +912,23 @@ class CoinPusher3D {
     }
 
     this.world.step(1 / 60, dt, 4);
+
+    // Post-step flat-floor anti-lift clamp: bottom-layer coins on the flat floor cannot be lifted
+    // upward by rim-to-rim solver jitter when pushing 2-5 coins ahead!
+    const postPusherFrontZ = targetZ + 1.7;
+    for (const c of this.coins) {
+      if (c.inChute) continue;
+      const p = c.body.position;
+      if (c.body.angularFactor.x === 0) {
+        if (p.y > -0.02 && p.y < 0.12 && p.z < DECK_FRONT_Z - 0.28 && Math.abs(p.x) < this.deckW / 2 - 0.26) {
+          p.y = Math.min(p.y, 0.045);
+          if (c.body.velocity.y > 0) c.body.velocity.y = 0;
+        } else if (p.y > 0.54 && p.y < 0.66 && p.z < postPusherFrontZ - 0.26 && Math.abs(p.x) < this.deckW / 2 - 0.26) {
+          p.y = Math.min(p.y, 0.605);
+          if (c.body.velocity.y > 0) c.body.velocity.y = 0;
+        }
+      }
+    }
 
     // Exact non-overlapping elastic disk-vs-disk collision for coins inside the slim 80° chute!
     // Guarantees coins physically knock & push each other apart and NEVER overlap in the glass slot!
