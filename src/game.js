@@ -250,17 +250,13 @@ class CoinPusher3D {
       }
     }
 
-    // Rich, packed 2-layer carpet of coins on the Upper Pusher Shelf (ready to cascade immediately!)
-    const upperCols = Math.max(5, Math.floor((this.deckW - 0.5) / 0.74));
-    for (let uLayer = 0; uLayer < 2; uLayer++) {
-      const uRows = uLayer === 0 ? 3 : 2;
-      const uCols = uLayer === 0 ? upperCols : Math.max(4, upperCols - 1);
-      for (let r = 0; r < uRows; r++) {
-        for (let c = 0; c < uCols; c++) {
-          const x = -((uCols - 1) * 0.74) / 2 + c * 0.74 + (r % 2 ? 0.1 : -0.1) + (Math.random() - 0.5) * 0.06;
-          const z = -2.18 + r * 0.68 + uLayer * 0.22 + (Math.random() - 0.5) * 0.05;
-          this._spawnCoin(x, 0.64 + uLayer * 0.11, z, false);
-        }
+    // Neat, dense FLAT carpet of coins on the Upper Pusher Shelf (clearly forward of the back-stop wall so none tilt up!)
+    const upperCols = Math.max(5, Math.floor((this.deckW - 0.5) / 0.76));
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < upperCols; c++) {
+        const x = -((upperCols - 1) * 0.76) / 2 + c * 0.76 + (r % 2 ? 0.08 : -0.08);
+        const z = -1.92 + r * 0.72;
+        this._spawnCoin(x, 0.62, z, false);
       }
     }
 
