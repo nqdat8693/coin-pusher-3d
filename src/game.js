@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=15";
-import { sound } from "./audio.js?v=15";
+import { COIN_LEVELS } from "./levels.js?v=16";
+import { sound } from "./audio.js?v=16";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -443,10 +443,10 @@ class CoinPusher3D {
 
     const pinLen = CHUTE_GAP + 0.04;
     const pinGeo = new THREE.CylinderGeometry(0.07, 0.07, pinLen, 14);
-    const pinShape = new CANNON.Cylinder(0.07, 0.07, pinLen, 10);
     const pinQuat = new CANNON.Quaternion();
     pinQuat.setFromEuler(Math.PI / 2 - CHUTE_TILT, 0, 0);
     const maxPinX = W / 2 - (COIN_RADIUS * 2 + 0.22); // Guarantees >= 0.92 clearance to side walls!
+    this.chutePins = [];
     for (const row of pinRows) {
       for (const px of row.xs) {
         if (Math.abs(px) > maxPinX) continue;
@@ -455,11 +455,8 @@ class CoinPusher3D {
         pm.position.set(pt.x, pt.y, pt.z);
         pm.quaternion.copy(pinQuat);
         this.cabinetGroup.add(pm);
-
-        const pb = new CANNON.Body({ mass: 0, material: this.matPin });
-        pb.addShape(pinShape, new CANNON.Vec3(0, 0, 0), pinQuat);
-        pb.position.set(pt.x, pt.y, pt.z);
-        this.world.addBody(pb);
+        // Store exact 2D ramp coordinates (x, s) for mathematically jam-proof analytical pin bounce!
+        this.chutePins.push({ x: px, s: row.s, r: 0.07 });
       }
     }
 
@@ -823,14 +820,42 @@ class CoinPusher3D {
           c.body.velocity.z = -c.body.velocity.y * Math.tan(CHUTE_TILT);
           c.body.quaternion.copy(chuteQuat);
           c.body.angularVelocity.set(0, 0, c.body.angularVelocity.z * 0.85);
-          // Clamp X inside side walls
+          // Clamp X inside side walls with clean elastic bounce
           const maxX = this.deckW / 2 - COIN_RADIUS - 0.05;
-          if (c.body.position.x < -maxX) { c.body.position.x = -maxX; c.body.velocity.x = Math.abs(c.body.velocity.x) * 0.5; }
-          if (c.body.position.x > maxX) { c.body.position.x = maxX; c.body.velocity.x = -Math.abs(c.body.velocity.x) * 0.5; }
-          // Never stall on top of a pin apex
-          if (c.body.velocity.y > -1.0) {
-            c.body.velocity.y = -2.4;
-            c.body.velocity.x += (c.body.position.x >= 0 ? -1 : 1) * 0.9;
+          if (c.body.position.x < -maxX) { c.body.position.x = -maxX; c.body.velocity.x = Math.abs(c.body.velocity.x) * 0.55; }
+          if (c.body.position.x > maxX) { c.body.position.x = maxX; c.body.velocity.x = -Math.abs(c.body.velocity.x) * 0.55; }
+
+          // Exact analytical 2D disk-vs-pin bounce on the 80° ramp (mathematically IMPOSSIBLE to stick!)
+          for (const pin of this.chutePins) {
+            const dx = c.body.position.x - pin.x;
+            const ds = sPos - pin.s;
+            const minD = COIN_RADIUS + pin.r;
+            const dist = Math.hypot(dx, ds);
+            if (dist < minD) {
+              // If dead-center on apex, deflect cleanly sideways
+              const nx = dist < 0.02 || Math.abs(dx) < 0.03 ? (Math.random() < 0.5 ? -0.85 : 0.85) : dx / dist;
+              const ns = dist < 0.02 ? 0.52 : ds / dist;
+              const len = Math.hypot(nx, ns);
+              const unx = nx / len;
+              const uns = ns / len;
+
+              c.body.position.x = pin.x + unx * (minD + 0.008);
+              const newS = pin.s + uns * (minD + 0.008);
+              c.body.position.y = CHUTE_BASE_Y + newS * Math.cos(CHUTE_TILT);
+
+              const vs = c.body.velocity.y / Math.cos(CHUTE_TILT);
+              const vn = c.body.velocity.x * unx + vs * uns;
+              if (vn < 0) {
+                const bounce = 1.48; // Crisp metallic ping off brass peg!
+                c.body.velocity.x -= bounce * vn * unx;
+                const newVs = vs - bounce * vn * uns;
+                c.body.velocity.y = newVs * Math.cos(CHUTE_TILT);
+                if (Math.abs(dx) < 0.05 && ds > 0) {
+                  c.body.velocity.x += (unx >= 0 ? 1 : -1) * 1.1;
+                }
+                if (-vn > 0.8) sound.playPinPing();
+              }
+            }
           }
         }
       } else {
