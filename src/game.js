@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=12";
-import { sound } from "./audio.js?v=12";
+import { COIN_LEVELS } from "./levels.js?v=13";
+import { sound } from "./audio.js?v=13";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -316,11 +316,13 @@ class CoinPusher3D {
     const neonB = new THREE.MeshBasicMaterial({ color: th.ledB });
     const brassMat = new THREE.MeshPhysicalMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.18, clearcoat: 0.6 });
 
-    // Physics World — crisp gravity so coins clearly accelerate downward!
+    // Physics World — crisp gravity + stiff solver so flat coins push horizontally instead of popping up!
     this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18.5, 0) });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.allowSleep = true;
-    this.world.solver.iterations = 10;
+    this.world.solver.iterations = 16;
+    this.world.defaultContactMaterial.contactEquationStiffness = 1e7;
+    this.world.defaultContactMaterial.contactEquationRelaxation = 4;
 
     this.matCoin = new CANNON.Material("coin");
     this.matDeck = new CANNON.Material("deck");
@@ -329,15 +331,16 @@ class CoinPusher3D {
     this.matPin = new CANNON.Material("pin");
     this.matTarget = new CANNON.Material("target");
 
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matCoin, { friction: 0.28, restitution: 0.1 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matDeck, { friction: 0.24, restitution: 0.08 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matWall, { friction: 0.02, restitution: 0.22 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPusher, { friction: 0.62, restitution: 0.05 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPin, { friction: 0.0, restitution: 0.38 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matDeck, { friction: 0.42, restitution: 0.05 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matWall, { friction: 0.02, restitution: 0.15 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matCoin, { friction: 0.46, restitution: 0.08 }));
-    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matPusher, { friction: 0.6, restitution: 0.05 }));
+    // Zero vertical bounce on coin-to-coin & coin-to-deck so flat coins shove cleanly horizontally!
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matCoin, { friction: 0.22, restitution: 0.0 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matDeck, { friction: 0.22, restitution: 0.0 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matWall, { friction: 0.02, restitution: 0.15 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPusher, { friction: 0.65, restitution: 0.0 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPin, { friction: 0.0, restitution: 0.35 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matDeck, { friction: 0.38, restitution: 0.0 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matWall, { friction: 0.02, restitution: 0.1 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matCoin, { friction: 0.45, restitution: 0.0 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matPusher, { friction: 0.62, restitution: 0.0 }));
 
     const addStaticBox = (w, h, d, x, y, z, mat3, matPhys = this.matDeck, rotY = 0) => {
       if (mat3) {
@@ -535,9 +538,9 @@ class CoinPusher3D {
     const body = new CANNON.Body({
       mass: 1.0,
       material: this.matCoin,
-      linearDamping: 0.02,
-      angularDamping: 0.14,
-      sleepSpeedLimit: 0.14,
+      linearDamping: 0.04,
+      angularDamping: 0.62,
+      sleepSpeedLimit: 0.12,
       sleepTimeLimit: 0.55
     });
     body.addShape(new CANNON.Cylinder(COIN_RADIUS, COIN_RADIUS, COIN_HEIGHT, 12));
@@ -833,8 +836,20 @@ class CoinPusher3D {
             c.body.velocity.x += (c.body.position.x >= 0 ? -1 : 1) * 0.9;
           }
         }
-      } else if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
-        c.body.wakeUp();
+      } else {
+        if (c.body.sleepState === CANNON.Body.SLEEPING && c.body.position.z < targetZ + 1.6) {
+          c.body.wakeUp();
+        }
+        // Flat-bed stability: coins lying flat on the steel floor resist artificial upward popping
+        // and transfer pure horizontal pushing force until they reach the front tipping lip!
+        const p = c.body.position;
+        const onFlatBed = (p.y > 0.0 && p.y < 0.22 && p.z < DECK_FRONT_Z - 0.3 && Math.abs(p.x) < this.deckW / 2 - 0.28);
+        const onUpperBed = (p.y > 0.54 && p.y < 0.74 && p.z < targetZ + 1.45);
+        if (onFlatBed || onUpperBed) {
+          if (c.body.velocity.y > 0.15) c.body.velocity.y *= 0.25;
+          c.body.angularVelocity.x *= 0.55;
+          c.body.angularVelocity.z *= 0.55;
+        }
       }
     }
     for (const t of this.targets) {
