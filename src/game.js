@@ -1,8 +1,8 @@
 // Coin Pusher 365 — 10-Level True 3D Rigid-Body Physics Arcade (Three.js + cannon-es)
 import * as THREE from "three";
 import * as CANNON from "cannon-es";
-import { COIN_LEVELS } from "./levels.js?v=5";
-import { sound } from "./audio.js?v=5";
+import { COIN_LEVELS } from "./levels.js?v=6";
+import { sound } from "./audio.js?v=6";
 
 const COIN_RADIUS = 0.35;
 const COIN_HEIGHT = 0.085;
@@ -311,23 +311,26 @@ class CoinPusher3D {
     const neonB = new THREE.MeshBasicMaterial({ color: th.ledB });
     const brassMat = new THREE.MeshPhysicalMaterial({ color: 0xfbbf24, metalness: 0.9, roughness: 0.18, clearcoat: 0.6 });
 
-    // Physics World
-    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -16.5, 0) });
+    // Physics World — crisp gravity so coins clearly accelerate downward!
+    this.world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18.5, 0) });
     this.world.broadphase = new CANNON.SAPBroadphase(this.world);
     this.world.allowSleep = true;
     this.world.solver.iterations = 10;
 
     this.matCoin = new CANNON.Material("coin");
     this.matDeck = new CANNON.Material("deck");
+    this.matWall = new CANNON.Material("wall");
     this.matPusher = new CANNON.Material("pusher");
     this.matPin = new CANNON.Material("pin");
     this.matTarget = new CANNON.Material("target");
 
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matCoin, { friction: 0.28, restitution: 0.1 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matDeck, { friction: 0.24, restitution: 0.08 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matWall, { friction: 0.02, restitution: 0.22 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPusher, { friction: 0.62, restitution: 0.05 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matCoin, this.matPin, { friction: 0.0, restitution: 0.38 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matDeck, { friction: 0.42, restitution: 0.05 }));
+    this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matWall, { friction: 0.02, restitution: 0.15 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matCoin, { friction: 0.46, restitution: 0.08 }));
     this.world.addContactMaterial(new CANNON.ContactMaterial(this.matTarget, this.matPusher, { friction: 0.6, restitution: 0.05 }));
 
@@ -371,9 +374,9 @@ class CoinPusher3D {
       this.cabinetGroup.add(sR);
     }
 
-    // Chunky molded side walls + front glossy columns (side gutters open near front z > 1.35!)
-    addStaticBox(0.42, 5.2, 4.3, -W / 2 - 0.21, 2.2, -0.85, bodyMat, this.matDeck);
-    addStaticBox(0.42, 5.2, 4.3, W / 2 + 0.21, 2.2, -0.85, bodyMat, this.matDeck);
+    // Chunky molded side walls with ultra-low friction (matWall = 0.02) so falling coins never drag on side walls!
+    addStaticBox(0.42, 5.2, 4.3, -W / 2 - 0.21, 2.2, -0.85, bodyMat, this.matWall);
+    addStaticBox(0.42, 5.2, 4.3, W / 2 + 0.21, 2.2, -0.85, bodyMat, this.matWall);
 
     const colGeo = new THREE.CylinderGeometry(0.17, 0.17, 5.2, 14);
     [-W / 2 - 0.22, W / 2 + 0.22].forEach(cx => {
@@ -515,8 +518,8 @@ class CoinPusher3D {
     const body = new CANNON.Body({
       mass: 1.0,
       material: this.matCoin,
-      linearDamping: 0.06,
-      angularDamping: 0.2,
+      linearDamping: 0.02,
+      angularDamping: 0.14,
       sleepSpeedLimit: 0.14,
       sleepTimeLimit: 0.55
     });
